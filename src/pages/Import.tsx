@@ -70,7 +70,7 @@ function buildReferenceSheet(): XLSX.WorkSheet {
     [],
     ['STATUS VALUES'],
     ['Value', 'Meaning'],
-    ['in_stock',         'Default — item is available'],
+    ['in_stock',         'Default: item is available'],
     ['sold',             'Item has been sold'],
     ['reserved',         'Held for a buyer'],
     ['returned',         'Returned to the consignee'],
@@ -94,7 +94,7 @@ function buildReferenceSheet(): XLSX.WorkSheet {
     [],
     ['GENERAL NOTES'],
     ['Field', 'Format / Notes'],
-    ['Cost / Prices',  'Numbers only — no $ symbol (e.g. 120 not $120)'],
+    ['Cost / Prices',  'Numbers only, no $ symbol (e.g. 120 not $120)'],
     ['ID',             'Leave blank for new items; paste an existing ID to update that item'],
     ['Brand',          'Separate multiple brands with a comma (e.g. Undercover, Nike)'],
     ['Status / Channel / Geography', 'Use the raw values above (e.g. in_stock). Human-readable labels (e.g. In Stock) are also accepted.'],
@@ -829,7 +829,7 @@ export default function Import() {
                     Possible brand typos <span className="font-normal">({unresolvedFlaggedCount} of {flaggedBrandNames.length} need a decision)</span>
                   </h2>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    These brand names aren't in your brand list but look very close to one that is. Pick the right brand, or leave it undefined for now — the items import without a brand and a request is sent to add it.
+                    These brand names aren't in your brand list but look very close to one that is. Pick the right brand, or leave it undefined for now: the items import without a brand, and a request is sent to add it.
                   </p>
                 </div>
                 <div className="divide-y divide-border">
@@ -843,7 +843,7 @@ export default function Import() {
                       ? existingBrands.find(b => b.id === choice)
                       : undefined
                     const summary = !choice ? null
-                      : choice === BRAND_SKIP ? 'Left undefined — request will be sent'
+                      : choice === BRAND_SKIP ? 'Left undefined, request sent'
                       : choice === BRAND_CREATE ? 'Will be created as a new brand'
                       : `Using “${chosenBrand?.name ?? '…'}”`
                     const setChoice = (value: string) => setBrandChoices(prev => ({ ...prev, [key]: value }))
@@ -882,7 +882,7 @@ export default function Import() {
                             onChange={e => e.target.value && setChoice(e.target.value)}
                           >
                             <option value="">Something else…</option>
-                            <option value={BRAND_SKIP}>Leave undefined for now — request to add</option>
+                            <option value={BRAND_SKIP}>Leave undefined for now, request to add</option>
                             {!isConsigneeUser && <option value={BRAND_CREATE}>Create as a new brand</option>}
                             <optgroup label="Pick from existing brands">
                               {existingBrands.map(b => (
@@ -1095,7 +1095,7 @@ export default function Import() {
           <div className="mt-10 border-t border-border pt-6">
             <p className="text-sm font-medium text-white mb-1">Export / Template</p>
             <p className="text-xs text-gray-600 mb-3">
-              Export your inventory or download a blank template. Both files use identical column headers — fill in the exported file and re-import to bulk-update.
+              Export your inventory or download a blank template. Both files use identical column headers. Fill in the exported file and re-import to bulk-update.
             </p>
             <div className="flex gap-2 flex-wrap">
               <button className="btn-ghost text-xs" onClick={() => exportToExcel(allItems)} disabled={!allItems?.length}>

@@ -6,7 +6,7 @@ import { useLatestReconciliationRun, useOpenDiscrepancies } from '../../hooks/us
 import Spinner from '../ui/Spinner'
 import logo from '../../assets/upstairs-garments-logo-trans-03032024.png'
 
-const STAFF_ONLY_ROUTES = new Set(['/consignees', '/shopify'])
+const STAFF_ONLY_ROUTES = new Set(['/shopify'])
 
 const nav = [
   { to: '/',            label: 'Inventory',  icon: '▦' },
@@ -118,7 +118,7 @@ export default function Layout({ children }: LayoutProps) {
       {latestRun?.status === 'running' && (
         <div className="shrink-0 bg-amber-500/15 text-amber-400 text-xs px-4 py-1.5 border-b border-amber-500/30 flex items-center justify-center gap-2">
           <Spinner size="sm" />
-          Shopify discrepancy check running — some operations may be slower or delayed.
+          Shopify discrepancy check running. Some operations may be slower or delayed.
         </div>
       )}
 

@@ -93,7 +93,7 @@ export default function DeleteItemDialog({ item, onClose }: DeleteItemDialogProp
                 {STATUS_LABEL[shopifyStatus] ?? shopifyStatus}
               </span>
             ) : (
-              <span className="text-gray-400">unknown — couldn't reach Shopify to check</span>
+              <span className="text-gray-400">unknown, couldn't reach Shopify to check</span>
             )}
             .
           </p>

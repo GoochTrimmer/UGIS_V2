@@ -126,7 +126,7 @@ export default function TagPicker({ consignee }: { consignee: Consignee }) {
         onClose={() => setConfirmingStoreMove(null)}
         onConfirm={() => doAssign(confirmingStoreMove!.tagId)}
         title="Move Store Designation"
-        message={`"${confirmingStoreMove?.fromName}" is currently the store — new items default to it, and it's excluded from "wipe all data". Moving Store to "${consignee.name}" removes that designation from ${confirmingStoreMove?.fromName}. Continue?`}
+        message={`"${confirmingStoreMove?.fromName}" is currently the store: new items default to it, and it's excluded from "wipe all data". Moving Store to "${consignee.name}" removes that designation from ${confirmingStoreMove?.fromName}. Continue?`}
         danger
       />
     </div>

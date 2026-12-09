@@ -90,8 +90,8 @@ function ListingMissingRow({ discrepancy }: { discrepancy: ShopifyDiscrepancy })
             <span className="ml-2 text-xs font-mono text-gray-500">{discrepancy.item?.readable_id}</span>
           </p>
           <p className="text-xs text-gray-500 mt-0.5">
-            <span className="text-amber-400">Shopify listing no longer exists</span> — likely deleted directly in
-            Shopify admin. UGIS still shows it as linked.
+            <span className="text-amber-400">Shopify listing no longer exists</span>. It was likely deleted directly in
+            Shopify admin, but UGIS still shows it as linked.
             {' · '}
             detected {timeAgo(discrepancy.detected_at)}
           </p>
@@ -112,7 +112,7 @@ function ListingMissingRow({ discrepancy }: { discrepancy: ShopifyDiscrepancy })
         onClose={() => setConfirmingDelete(false)}
         onConfirm={() => deleteItem()}
         title="Delete Item"
-        message={`Permanently delete "${discrepancy.item?.name ?? 'this item'}" from UGIS? The Shopify listing is already gone — this only affects UGIS's own record, and cannot be undone.`}
+        message={`Permanently delete "${discrepancy.item?.name ?? 'this item'}" from UGIS? The Shopify listing is already gone. This only affects UGIS's own record, and it cannot be undone.`}
         danger
       />
     </div>
@@ -269,8 +269,8 @@ function StoreCreditSection() {
       <p className="text-xs text-gray-500 mb-3">
         Outstanding liability: <span className="text-gray-300">${(liability ?? 0).toFixed(2)}</span> across UGIS's
         ledger. Balance drift below means UGIS's record disagrees with Shopify's actual reported balance for that
-        customer — check directly in Shopify admin and mark reviewed once resolved; this doesn't auto-correct either
-        side.
+        customer. Check directly in Shopify admin and mark it reviewed once resolved; this doesn't auto-correct
+        either side.
       </p>
       <div className="card overflow-hidden">
         {isLoading ? (
@@ -278,7 +278,7 @@ function StoreCreditSection() {
         ) : discrepancies.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-gray-600">
             <div className="text-3xl mb-2">✓</div>
-            <p className="text-sm">No balance drift — UGIS and Shopify agree.</p>
+            <p className="text-sm">No balance drift. UGIS and Shopify agree.</p>
           </div>
         ) : (
           discrepancies.map(d => (
@@ -358,7 +358,7 @@ function AutoResolvedRow({ log, onDeleted }: { log: ItemLog; onDeleted: () => vo
       <div className="min-w-0 flex-1">
         <p className="text-xs">
           <span className="text-white font-medium">{log.item_name}</span>
-          <span className="text-gray-600"> — </span>
+          <span className="text-gray-600"> · </span>
           <span className="text-emerald-400">{autoCorrectionDetail(log)}</span>
         </p>
         <p className="text-xs text-gray-600 mt-0.5">{timeAgo(log.changed_at)}</p>
@@ -409,7 +409,7 @@ function AutoResolvedSection() {
         </button>
       </div>
       <p className="text-xs text-gray-500 mb-3">
-        Fixed automatically by the reconciliation check — no action needed, shown here so it isn't invisible.
+        Fixed automatically by the reconciliation check. No action needed; shown here so it isn't invisible.
       </p>
       <div className="card overflow-hidden">
         <div className="max-h-80 overflow-y-auto divide-y divide-border">
@@ -424,7 +424,7 @@ function AutoResolvedSection() {
         onClose={() => setConfirmingClear(false)}
         onConfirm={() => clearAll()}
         title="Clear Auto-Resolved Log"
-        message={`Permanently delete ${entries.length} auto-resolved log entr${entries.length === 1 ? 'y' : 'ies'}? This only clears this list — it doesn't undo any of the corrections themselves.`}
+        message={`Permanently delete ${entries.length} auto-resolved log entr${entries.length === 1 ? 'y' : 'ies'}? This only clears this list. It doesn't undo any of the corrections themselves.`}
       />
     </div>
   )
@@ -449,13 +449,13 @@ function IncompleteItemsSection({ isConsigneeUser }: { isConsigneeUser: boolean 
       <p className="text-xs text-gray-500 mb-3">
         {isConsigneeUser ? (
           <>
-            Your items that are missing details — easy to miss when an item is added quickly and finished off
+            Your items that are missing details, easy to miss when an item is added quickly and finished off
             later. Items missing price info are flagged <span className="text-red-400">red</span> and sorted to
             the top. Hit Edit to fill them in.
           </>
         ) : (
           <>
-            Items missing a selling price, consignee, or the applicable cost / take-back price — easy to miss when
+            Items missing a selling price, consignee, or the applicable cost / take-back price, easy to miss when
             an item is added quickly and finished off later. Items missing payment info (selling price, cost /
             take-back, or card fee) are flagged <span className="text-red-400">red</span> and sorted to the top.
           </>
@@ -467,7 +467,7 @@ function IncompleteItemsSection({ isConsigneeUser }: { isConsigneeUser: boolean 
         ) : incompleteItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-gray-600">
             <div className="text-3xl mb-2">✓</div>
-            <p className="text-sm">Nothing incomplete — every item has its key fields filled in.</p>
+            <p className="text-sm">Nothing incomplete. Every item has its key fields filled in.</p>
           </div>
         ) : (
           <div className="max-h-80 overflow-y-auto">
@@ -517,7 +517,7 @@ export default function Actionable() {
         <div>
           <h1 className="text-lg font-semibold text-white mb-1">Actionable</h1>
           <p className="text-xs text-gray-500">
-            Everything that needs a staff decision — Shopify/UGIS mismatches and items missing key data.
+            Everything that needs a staff decision: Shopify/UGIS mismatches and items missing key data.
           </p>
         </div>
 
@@ -534,7 +534,7 @@ export default function Actionable() {
           </div>
           <p className="text-xs text-gray-500 mb-3">
             Two kinds show up here: UGIS's status disagreeing with Shopify's live inventory (usually a failed sync
-            step or a manual edit made directly in Shopify — confirm which side was right, nothing resolves itself),
+            step or a manual edit made directly in Shopify, so confirm which side was right since nothing resolves itself),
             and a linked Shopify listing that's been deleted entirely (unbind it to clear the stale link). Draft vs.
             Live listing status is checked too, but that one has a clear right answer, so it's auto-corrected rather
             than listed below.
@@ -543,12 +543,12 @@ export default function Actionable() {
           <div className="text-xs text-gray-600 mb-3">
             {running && (
               <span className="flex items-center gap-1.5 text-amber-400">
-                <Spinner size="sm" /> Check in progress — this can take a minute on a large catalog.
+                <Spinner size="sm" /> Check in progress. This can take a minute on a large catalog.
               </span>
             )}
             {!running && latestRun?.status === 'completed' && (
               <span>
-                Last run {timeAgo(latestRun.finished_at ?? latestRun.started_at)} — scanned {latestRun.items_scanned ?? 0} linked
+                Last run {timeAgo(latestRun.finished_at ?? latestRun.started_at)}: scanned {latestRun.items_scanned ?? 0} linked
                 item{latestRun.items_scanned === 1 ? '' : 's'}, flagged {latestRun.discrepancies_opened ?? 0}, auto-resolved{' '}
                 {latestRun.discrepancies_closed ?? 0}
                 {!!latestRun.listing_statuses_synced && `, corrected ${latestRun.listing_statuses_synced} Draft/Live status${latestRun.listing_statuses_synced === 1 ? '' : 'es'}`}
@@ -567,7 +567,7 @@ export default function Actionable() {
             ) : discrepancies.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-gray-600">
                 <div className="text-3xl mb-2">✓</div>
-                <p className="text-sm">Nothing to review — UGIS and Shopify agree.</p>
+                <p className="text-sm">Nothing to review. UGIS and Shopify agree.</p>
               </div>
             ) : (
               discrepancies.map(d => <DiscrepancyRow key={d.id} discrepancy={d} />)

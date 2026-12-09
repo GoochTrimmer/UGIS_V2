@@ -8,6 +8,7 @@ import { useIssueStoreCredit, useLookupShopifyCustomer, useAdjustStoreCredit, us
 import { invokeEdgeFunction } from '../../lib/edgeFunctions'
 import { isValidSgLocalPhone, toE164, fromE164 } from '../../lib/phone'
 import BrandSelector from '../brands/BrandSelector'
+import SourcePicker from './SourcePicker'
 import StatusTimeline from './StatusTimeline'
 import ItemEditHistory from './ItemEditHistory'
 import Modal from '../ui/Modal'
@@ -53,6 +54,10 @@ interface ItemFormValues {
   season_period: SeasonPeriod
   season_custom: string
   consignee_id: string
+  // Vendor-private — who THEY sourced this item from, '' = self-owned.
+  // See src/hooks/useConsigneeSources.ts and migration 021.
+  source_id: string
+  source_cost: string
   cost_amount: string
   takeback_price: string
   selling_price: string
@@ -126,7 +131,7 @@ function TradeInCreditManager({ item }: { item: Item }) {
         phone: phoneValid ? toE164(creditPhone.trim()) : undefined,
       })
       if (!result) {
-        setLookupMessage('No matching customer found on Shopify — enter both fields manually.')
+        setLookupMessage('No matching customer found on Shopify. Enter both fields manually.')
         return
       }
 
@@ -149,8 +154,8 @@ function TradeInCreditManager({ item }: { item: Item }) {
       const missingPhone = !result.phone
       setLookupMessage(
         missingEmail || missingPhone
-          ? `Found ${result.displayName} on Shopify, but their profile has no ${missingEmail ? 'email' : 'phone number'} linked yet — enter it below and it'll be added to their profile when credit is issued.`
-          : `Found ${result.displayName} on Shopify — both fields confirmed.`,
+          ? `Found ${result.displayName} on Shopify, but their profile has no ${missingEmail ? 'email' : 'phone number'} linked yet. Enter it below and it'll be added to their profile when credit is issued.`
+          : `Found ${result.displayName} on Shopify. Both fields confirmed.`,
       )
     } catch (err) {
       setLookupMessage(err instanceof Error ? err.message : 'Lookup failed.')
@@ -187,7 +192,7 @@ function TradeInCreditManager({ item }: { item: Item }) {
       const delta = Math.abs(newAmount - displayAmount).toFixed(2)
       setAdjustMessage(
         result?.direction
-          ? `${result.direction === 'credit' ? 'Credited an additional' : 'Debited'} $${delta} on Shopify — new amount $${newAmount.toFixed(2)}.`
+          ? `${result.direction === 'credit' ? 'Credited an additional' : 'Debited'} $${delta} on Shopify. New amount $${newAmount.toFixed(2)}.`
           : 'No change needed.',
       )
       setDisplayAmount(newAmount)
@@ -243,7 +248,7 @@ function TradeInCreditManager({ item }: { item: Item }) {
           <div className="pt-3 border-t border-border space-y-2">
             <p className="text-xs text-gray-600">
               Already issued. Adjusting the amount below credits or debits the difference directly on the
-              customer's Shopify store credit balance and updates this item's cost — use this only to correct
+              customer's Shopify store credit balance and updates this item's cost. Use this only to correct
               the trade-in's value, not as a general way to issue credit.
             </p>
             <div className="flex items-center gap-2">
@@ -278,7 +283,7 @@ function TradeInCreditManager({ item }: { item: Item }) {
         ) : (
           <div className="pt-3 border-t border-border space-y-2">
             <p className="text-xs text-gray-600">
-              Store credit attaches to a Shopify customer account — both an email and phone number are
+              Store credit attaches to a Shopify customer account. Both an email and phone number are
               required. Fill in one and hit Look Up to check for an existing Shopify customer and autofill
               the other.
             </p>
@@ -373,6 +378,10 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   const [selectedBrands, setSelectedBrands] = useState<Brand[]>([])
   const [isConsigned, setIsConsigned] = useState(false)
   const [isTradeIn, setIsTradeIn] = useState(false)
+  // A vendor's own private inner layer — mirrors isConsigned's toggle
+  // exactly, one level down: off = self-owned (Cost), on = sourced from
+  // one of their own consignees (Take-back Price). See migration 021.
+  const [isInnerSourced, setIsInnerSourced] = useState(false)
   const [showNewBrand, setShowNewBrand] = useState(false)
   const [showNewConsignee, setShowNewConsignee] = useState(false)
   const [shopifyError, setShopifyError] = useState<string | null>(null)
@@ -391,7 +400,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   const { register, handleSubmit, watch, reset, setValue, getValues, formState: { errors, isSubmitting } } = useForm<ItemFormValues>({
     defaultValues: {
       name: '', quantity: '1', size: '', status: 'in_stock', season_year: '', season_period: 'SS',
-      season_custom: '', consignee_id: '', cost_amount: '', takeback_price: '',
+      season_custom: '', consignee_id: '', source_id: '', source_cost: '', cost_amount: '', takeback_price: '',
       selling_price: '', sold_price: '', sale_channel: '', sale_geography: '',
       payment_type: '', card_fee: '', notes: '',
       ready_to_list: false, scheduled_drop_at: '',
@@ -411,6 +420,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   const watchedTradeInCreditOffer = watch('trade_in_credit_offer')
   const watchedReadyToList = watch('ready_to_list')
   const previewQuantity = Math.max(1, parseInt(watch('quantity')) || 1)
+  const watchedSourceId = watch('source_id')
   const sizeReg = register('size')
   const tradeInChoiceField = register('trade_in_choice')
 
@@ -423,6 +433,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       // regardless of what the stored trade-in/consignee fields say.
       setIsConsigned(isConsigneeUser ? true : itemIsConsigned)
       setIsTradeIn(itemIsTradeIn)
+      setIsInnerSourced(!!item.source_id)
       reset({
         name: item.name,
         quantity: '1',
@@ -432,6 +443,8 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
         season_period: (item.season_period as SeasonPeriod) ?? 'SS',
         season_custom: item.season_custom ?? '',
         consignee_id: item.consignee_id ?? '',
+        source_id: item.source_id ?? '',
+        source_cost: item.source_cost != null ? String(item.source_cost) : '',
         cost_amount: item.cost_amount ? String(item.cost_amount) : '',
         takeback_price: item.takeback_price ? String(item.takeback_price) : '',
         selling_price: item.selling_price ? String(item.selling_price) : '',
@@ -454,10 +467,11 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
     } else {
       setIsConsigned(isConsigneeUser)
       setIsTradeIn(false)
+      setIsInnerSourced(false)
       reset({
         name: '', quantity: '1', size: '', status: 'in_stock', season_year: '', season_period: 'SS',
         season_custom: '', consignee_id: isConsigneeUser ? (profile.consignee?.id ?? '') : (storeConsignee?.id ?? ''),
-        cost_amount: '', takeback_price: '', selling_price: '', notes: '',
+        source_id: '', source_cost: '', cost_amount: '', takeback_price: '', selling_price: '', notes: '',
         ready_to_list: false, scheduled_drop_at: '',
         trade_in_cash_offer: '', trade_in_credit_offer: '', trade_in_choice: '',
       })
@@ -501,6 +515,11 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   // owner once credit/cash is paid out) — mutually exclusive with
   // consignment rather than a separate flag combination staff could
   // accidentally leave in an inconsistent state.
+  const handleInnerSourcedToggle = (checked: boolean) => {
+    setIsInnerSourced(checked)
+    if (!checked) setValue('source_id', '') // back to self-owned
+  }
+
   const handleTradeInToggle = (checked: boolean) => {
     if (isConsigneeUser) return // trade-ins are always store-owned, not applicable to consignee accounts
     setIsTradeIn(checked)
@@ -537,6 +556,12 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
     const tradeInChoice = isTradeIn && data.trade_in_choice ? data.trade_in_choice : null
     const tradeInCost = tradeInChoice === 'cash' ? tradeInCashOffer : tradeInChoice === 'credit' ? tradeInCreditOffer : null
 
+    // A vendor's own private inner layer (migration 021) — source_cost
+    // holds whichever of "Cost" (self-owned) or "Take-back Price" (sourced)
+    // applies, source_id is only set while isInnerSourced is on. Neither
+    // field is ever shown to or editable by staff.
+    const innerSourceId = isConsigneeUser && isInnerSourced ? (data.source_id || null) : null
+
     return {
       name: data.name.trim(),
       size: data.size.trim() || null,
@@ -545,18 +570,23 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       season_period: data.season_period || null,
       season_custom: data.season_period === 'Custom' ? data.season_custom.trim() : null,
       consignee_id: effectiveConsignee?.id ?? null,
-      // Consignee accounts may record their own (optional) cost; staff keep
-      // whatever a consignee entered on a consigned item rather than wiping it
-      // (staff have no cost field of their own for consigned pieces — theirs
-      // is the take-back price).
+      // cost_amount is never form-editable for a consigned item on either
+      // side any more — staff have no field for it (theirs is take-back
+      // price), and a consignee's own cost tracking now lives entirely in
+      // the private source_cost below. Preserved rather than cleared, so
+      // an item that already had a value from before this changed doesn't
+      // lose it on its next unrelated edit.
       cost_amount: isTradeIn
         ? tradeInCost
-        : isConsigneeUser
-          ? (data.cost_amount ? parseFloat(data.cost_amount) : null)
-          : isConsigned
-            ? (item?.cost_amount ?? null)
-            : (data.cost_amount ? parseFloat(data.cost_amount) : null),
-      takeback_price: isConsigned && data.takeback_price ? parseFloat(data.takeback_price) : null,
+        : isConsigned
+          ? (item?.cost_amount ?? null)
+          : (data.cost_amount ? parseFloat(data.cost_amount) : null),
+      // Consignee accounts no longer have a field bound to this (their own
+      // Take-back Price lives in the private source_cost instead) —
+      // preserve whatever's already there rather than clearing it on save.
+      takeback_price: isConsigneeUser
+        ? (item?.takeback_price ?? null)
+        : (isConsigned && data.takeback_price ? parseFloat(data.takeback_price) : null),
       selling_price: data.selling_price ? parseFloat(data.selling_price) : null,
       sold_price: data.status === 'sold' && data.sold_price ? parseFloat(data.sold_price) : null,
       sale_channel: (data.status === 'sold' && data.sale_channel) ? data.sale_channel : null,
@@ -571,6 +601,13 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       trade_in_choice: tradeInChoice,
       brands: selectedBrands,
       consignee: effectiveConsignee,
+      // Omitted entirely (not included as keys at all) for staff, so a
+      // routine staff edit can never touch these columns — see the
+      // CreateItemInput comment and guard_staff_source_fields (021).
+      ...(isConsigneeUser ? {
+        source_id: innerSourceId,
+        source_cost: data.source_cost ? parseFloat(data.source_cost) : null,
+      } : {}),
     }
   }
 
@@ -624,7 +661,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
         sourceBatchId: item.batch_id,
         quantity,
       })
-      setAddUnitsResult({ ok: true, message: `Added ${createdRows.length} more — ${createdRows.map(r => r.readable_id).join(', ')}` })
+      setAddUnitsResult({ ok: true, message: `Added ${createdRows.length} more: ${createdRows.map(r => r.readable_id).join(', ')}` })
       setAddingUnits(false)
       setAddUnitsQty('1')
     } catch (err) {
@@ -718,7 +755,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
     <div className="border border-border rounded-lg px-3 py-3 space-y-3 bg-surface-2/40">
       <div>
         <p className="text-xs font-medium text-white mb-0.5">Sale Details</p>
-        <p className="text-xs text-gray-600">Actual price and channel — may differ from the listed price above.</p>
+        <p className="text-xs text-gray-600">Actual price and channel (may differ from the listed price above).</p>
       </div>
       {item?.shopify_order_id && (
         <div className="flex items-center justify-between gap-2 text-xs bg-surface-2 border border-border rounded px-2.5 py-1.5">
@@ -798,7 +835,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       {item?.trade_in_choice && (
         <div className="flex items-center gap-1.5 text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-2.5 py-1.5 w-fit">
           <span>⇄</span>
-          Traded in for {item.trade_in_choice === 'credit' ? 'store credit' : 'cash'} — $
+          Traded in for {item.trade_in_choice === 'credit' ? 'store credit' : 'cash'}: $
           {(item.trade_in_choice === 'credit' ? item.trade_in_credit_offer : item.trade_in_cash_offer)?.toFixed(2)}
         </div>
       )}
@@ -876,7 +913,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
                 {addUnits.isPending ? 'Adding…' : 'Add'}
               </button>
               <button type="button" className="btn-ghost py-1 px-2 text-xs" onClick={() => setAddingUnits(false)}>Cancel</button>
-              <p className="text-xs text-gray-600 w-full">Uses this item's current values above — brand, price, consignee, etc.</p>
+              <p className="text-xs text-gray-600 w-full">Uses this item's current values above: brand, price, consignee, and more.</p>
             </div>
           )}
           {addUnitsResult && (
@@ -931,9 +968,14 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
         </select>
       </div>
 
-      {/* Consignment toggle — locked on for consignee accounts, who only
-          ever manage their own consignment pieces */}
-      {!isConsigneeUser && (
+      {/* Consignment toggle. Staff: the real (outer) relationship — on
+          behalf of one of Upstairs Garments' consignees. Consignee
+          accounts: always locked on for that outer relationship (it's
+          fixed to their own account), but they get the exact same toggle
+          here for their OWN private inner layer instead — off = self-owned
+          (Cost), on = pick one of their own consignees (Take-back Price).
+          Never visible to staff; see migration 021. */}
+      {!isConsigneeUser ? (
         <div className="flex items-center gap-3 py-1">
           <input
             id="is-consigned"
@@ -945,6 +987,20 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           <label htmlFor="is-consigned" className="text-sm text-gray-300 cursor-pointer select-none">
             Consignment piece
             <span className="text-gray-600 font-normal ml-1">(on behalf of a consignee)</span>
+          </label>
+        </div>
+      ) : (
+        <div className="flex items-center gap-3 py-1">
+          <input
+            id="is-inner-sourced"
+            type="checkbox"
+            className="w-4 h-4 rounded border-border bg-surface-2 accent-white cursor-pointer"
+            checked={isInnerSourced}
+            onChange={e => handleInnerSourcedToggle(e.target.checked)}
+          />
+          <label htmlFor="is-inner-sourced" className="text-sm text-gray-300 cursor-pointer select-none">
+            Consignment piece
+            <span className="text-gray-600 font-normal ml-1">(sourced from one of your own consignees, private)</span>
           </label>
         </div>
       )}
@@ -962,7 +1018,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           />
           <label htmlFor="is-trade-in" className="text-sm text-gray-300 cursor-pointer select-none">
             Trade-in item
-            <span className="text-gray-600 font-normal ml-1">(customer traded this in for cash or store credit — always store-owned)</span>
+            <span className="text-gray-600 font-normal ml-1">(customer traded this in for cash or store credit, always store-owned)</span>
           </label>
         </div>
       )}
@@ -1018,16 +1074,18 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
 
           {watchedTradeInChoice === 'credit' && item?.shopify_store_credit_txn_id && (
             <p className="text-xs text-gray-600">
-              Already issued — adjust the amount from the History tab rather than editing it here, so the
+              Already issued. Adjust the amount from the History tab rather than editing it here, so the
               customer's actual Shopify balance stays in sync with this record.
             </p>
           )}
         </div>
       )}
 
-      {/* Consignee selector — staff only. A consignee account's items always
-          belong to its own consignee (set automatically on create, enforced
-          by RLS), so there's nothing for them to choose or see here. */}
+      {/* Consignee selector. Staff: the real (outer) consignee — this
+          item's top-level owner, same as always. Consignee accounts: that
+          outer value is fixed to their own account (nothing to pick), so
+          this slot instead shows their own private inner picker, in the
+          same position/format, once their toggle above is on. */}
       {isConsigned && !isConsigneeUser && (
         <div>
           <div className="flex items-center justify-between mb-1">
@@ -1045,20 +1103,32 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           {errors.consignee_id && <p className="text-xs text-red-400 mt-1">Required for consignment items</p>}
         </div>
       )}
+      {isConsigneeUser && isInnerSourced && profile.consignee && (
+        <SourcePicker
+          ownerId={profile.consignee.id}
+          value={watchedSourceId}
+          onChange={id => setValue('source_id', id)}
+        />
+      )}
 
-      {/* Pricing — context-aware */}
+      {/* Pricing — context-aware. Staff see the real (outer) Take-back
+          Price, same as always. A consignee account instead sees their own
+          private Cost/Take-back Price here — same toggle-driven field
+          swap, same position in the form, just backed by source_cost
+          (migration 021) rather than the shared takeback_price/cost_amount
+          columns, so nothing here is ever visible to staff. */}
       {isConsigned ? (
         <div className="space-y-2">
-          <div className={`grid gap-2 ${isConsigneeUser ? 'grid-cols-3' : 'grid-cols-2'}`}>
-            {isConsigneeUser && (
-              <div>
-                <label className="label">Cost <span className="text-gray-600 font-normal">(optional)</span></label>
-                <input className="input" type="number" step="0.01" {...register('cost_amount')} placeholder="0.00" />
-              </div>
-            )}
+          <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="label">Take-back Price</label>
-              <input className="input" type="number" step="0.01" {...register('takeback_price')} placeholder="0.00" />
+              <label className="label">{isConsigneeUser ? (isInnerSourced ? 'Take-back Price' : 'Cost') : 'Take-back Price'}</label>
+              <input
+                className="input"
+                type="number"
+                step="0.01"
+                {...register(isConsigneeUser ? 'source_cost' : 'takeback_price')}
+                placeholder="0.00"
+              />
             </div>
             <div>
               <label className="label">Selling Price</label>
@@ -1290,7 +1360,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
         onClose={() => setUnbinding(false)}
         onConfirm={() => confirmUnbind()}
         title="Unbind Shopify Listing"
-        message="This clears the link in UGIS only — the listing itself stays on Shopify untouched. You can relink it later via URL or the bulk match tool."
+        message="This clears the link in UGIS only. The listing itself stays on Shopify untouched, and you can relink it later via URL or the bulk match tool."
         danger
       />
     </form>

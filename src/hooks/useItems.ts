@@ -111,6 +111,12 @@ interface CreateItemInput {
   // Logs revert flow that don't want to touch Shopify link state.
   ready_to_list?: boolean
   scheduled_drop_at?: string | null
+  // Optional and omitted entirely for staff — a vendor's private source
+  // attribution/cost. Omitting the key (not setting it to a value, even
+  // the item's own current one) is what keeps a staff save from wiping it:
+  // see guard_staff_source_fields (021) and ItemForm's buildPayload.
+  source_id?: string | null
+  source_cost?: number | null
   brands: Pick<Brand, 'id' | 'name' | 'abbreviation'>[]
   consignee: Pick<Consignee, 'id' | 'name' | 'abbreviation'> | null
 }

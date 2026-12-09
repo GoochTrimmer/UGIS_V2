@@ -29,7 +29,7 @@ export default function ShopifyStatusDot({ item, pending }: { item: ShopifyLinkI
   return (
     <span
       className={`inline-block w-2 h-2 rounded-full shrink-0 ${live ? 'bg-emerald-400' : 'bg-yellow-400'}`}
-      title={live ? 'Shopify: Live (as of last sync)' : 'Shopify: Draft — needs finishing (as of last sync)'}
+      title={live ? 'Shopify: Live (as of last sync)' : 'Shopify: Draft, needs finishing (as of last sync)'}
     />
   )
 }

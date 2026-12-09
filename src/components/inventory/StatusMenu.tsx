@@ -83,7 +83,7 @@ export default function StatusMenu({ itemId, currentStatus, sellingPrice }: Stat
       <Modal open={soldPrompt} onClose={() => setSoldPrompt(false)} title="Record Sale Details">
         <div className="space-y-4">
           <p className="text-xs text-gray-500 leading-relaxed">
-            Enter the actual sold price and where/how the sale happened. All fields are optional — you can fill them in later via Edit.
+            Enter the actual sold price and where/how the sale happened. All fields are optional; you can fill them in later via Edit.
           </p>
 
           {/* Sold price */}

@@ -523,7 +523,7 @@ export default function Statistics() {
             <div>
               <p className="text-xs font-medium text-white">Earnings Over Time</p>
               <p className="text-xs text-gray-600 mt-0.5">
-                by date sold · revenue, cost of sales, and net profit — check this against overheads like rent
+                By date sold: revenue, cost of sales, and net profit. Check this against overheads like rent.
               </p>
             </div>
             <div className="flex text-xs border border-border rounded overflow-hidden shrink-0">
@@ -585,10 +585,10 @@ export default function Statistics() {
 
           {currentPeriod && (
             <div className="grid grid-cols-3 gap-3 mb-4">
-              <StatCard label={`${currentPeriod.name} — Revenue`} value={fmtFull(currentPeriod.revenue)} />
-              <StatCard label={`${currentPeriod.name} — Cost & Fees`} value={fmtFull(currentPeriod.cost + currentPeriod.fees)} />
+              <StatCard label={`${currentPeriod.name}: Revenue`} value={fmtFull(currentPeriod.revenue)} />
+              <StatCard label={`${currentPeriod.name}: Cost & Fees`} value={fmtFull(currentPeriod.cost + currentPeriod.fees)} />
               <StatCard
-                label={`${currentPeriod.name} — Profit`}
+                label={`${currentPeriod.name}: Profit`}
                 value={fmtFull(currentPeriod.profit)}
                 tone={currentPeriod.profit > 0 ? 'positive' : currentPeriod.profit < 0 ? 'negative' : 'neutral'}
               />

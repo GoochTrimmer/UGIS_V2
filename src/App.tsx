@@ -5,6 +5,7 @@ import Login from './pages/Login'
 import Inventory from './pages/Inventory'
 import Brands from './pages/Brands'
 import Consignees from './pages/Consignees'
+import VendorSources from './pages/VendorSources'
 import Import from './pages/Import'
 import Logs from './pages/Logs'
 import Statistics from './pages/Statistics'
@@ -48,6 +49,23 @@ function StaffOnly({ children }: ProtectedProps) {
   return <Protected>{children}</Protected>
 }
 
+// Same nav tab, same route, entirely different page per role: staff get
+// the admin Consignees page (manage every real consignee/vendor);
+// consignee accounts get their own private VendorSources page (track
+// their own self-owned-vs-sourced stock) — see migration 021. Neither
+// page is reachable by the other role's account.
+function ConsigneesRoute() {
+  const { profile, loading } = useProfile()
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Spinner size="lg" />
+      </div>
+    )
+  }
+  return <Protected>{profile.role === 'staff' ? <Consignees /> : <VendorSources />}</Protected>
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -58,7 +76,7 @@ export default function App() {
         <Route path="/import" element={<Protected><Import /></Protected>} />
         <Route path="/shopify" element={<StaffOnly><ShopifyLink /></StaffOnly>} />
         <Route path="/actionable" element={<Protected><Actionable /></Protected>} />
-        <Route path="/consignees" element={<StaffOnly><Consignees /></StaffOnly>} />
+        <Route path="/consignees" element={<ConsigneesRoute />} />
         <Route path="/logs" element={<Protected><Logs /></Protected>} />
         <Route path="/statistics" element={<Protected><Statistics /></Protected>} />
         <Route path="*" element={<Navigate to="/" replace />} />

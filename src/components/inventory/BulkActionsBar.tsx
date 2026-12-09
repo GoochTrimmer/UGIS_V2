@@ -152,7 +152,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
                   disabled={busy || itemsNeedingStatus.length === 0}
                   onClick={() => setSoldDetailsOpen(true)}
                 >
-                  <span className="hidden sm:inline">Mark Sold — </span>Details…
+                  <span className="hidden sm:inline">Mark Sold </span>Details…
                 </button>
               </>
             ) : (
@@ -161,7 +161,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
               </button>
             )}
             {alreadyAtStatus > 0 && (
-              <span className="hidden sm:inline text-xs text-gray-600 whitespace-nowrap" title="These are skipped — no change needed">
+              <span className="hidden sm:inline text-xs text-gray-600 whitespace-nowrap" title="These are skipped, no change needed">
                 ({alreadyAtStatus} already {STATUS_CONFIG[status].label.toLowerCase()})
               </span>
             )}
@@ -201,7 +201,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
       <Modal open={soldDetailsOpen} onClose={() => setSoldDetailsOpen(false)} title={`Mark ${itemsNeedingStatus.length} Items Sold`}>
         <div className="space-y-3">
           <p className="text-xs text-gray-500">
-            Applied to {itemsNeedingStatus.length} of the {count} selected items — sold price defaults to each item's own
+            Applied to {itemsNeedingStatus.length} of the {count} selected items. Sold price defaults to each item's own
             listed price. {alreadyAtStatus > 0 && `${alreadyAtStatus} already sold ${alreadyAtStatus === 1 ? 'is' : 'are'} skipped.`}
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -257,7 +257,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
         title="Delete Items"
         message={
           linkedCount > 0
-            ? `Delete ${count} items? This cannot be undone. ${linkedCount} of them are linked to Shopify listings — those listings won't be touched; delete or unlink them individually via Edit first if you want them removed from Shopify too.`
+            ? `Delete ${count} items? This cannot be undone. ${linkedCount} of them are linked to Shopify listings. Those listings won't be touched; delete or unlink them individually via Edit first if you want them removed from Shopify too.`
             : `Delete ${count} items? This cannot be undone.`
         }
         danger

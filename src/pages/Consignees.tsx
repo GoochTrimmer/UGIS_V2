@@ -72,7 +72,7 @@ function ConsigneeAccountSection({ consignee }: { consignee: Consignee }) {
 
       {revealed && (
         <div className="text-xs bg-surface-2 border border-border rounded px-2.5 py-2 space-y-1">
-          <p className="text-gray-500">Share this password with the consignee — it won't be shown again:</p>
+          <p className="text-gray-500">Share this password with the consignee. It won't be shown again:</p>
           <p className="font-mono text-white select-all">{revealed}</p>
         </div>
       )}

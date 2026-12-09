@@ -91,7 +91,7 @@ function BulkMatch() {
 
           {result.unmatched.length > 0 && (
             <div>
-              <p className="text-xs font-medium text-gray-400 mb-1">{result.unmatched.length} unmatched — use link-by-URL below</p>
+              <p className="text-xs font-medium text-gray-400 mb-1">{result.unmatched.length} unmatched, use link-by-URL below</p>
               <div className="max-h-32 overflow-y-auto border border-border rounded divide-y divide-border">
                 {result.unmatched.map(u => (
                   <div key={u.itemId} className="px-3 py-1.5 text-xs font-mono text-gray-500">{u.readableId}</div>
@@ -173,7 +173,7 @@ function LinkByUrl() {
       <div>
         <p className="text-sm font-medium text-white mb-1">Link by URL</p>
         <p className="text-xs text-gray-500">
-          Paste a Shopify storefront or admin product URL to resolve and link it to a UGIS item — for the leftovers the bulk match can't resolve automatically.
+          Paste a Shopify storefront or admin product URL to resolve and link it to a UGIS item, for the leftovers the bulk match can't resolve automatically.
         </p>
       </div>
 
@@ -261,7 +261,7 @@ export default function ShopifyLink() {
         <div>
           <h1 className="text-lg font-semibold text-white mb-1">Shopify Linking</h1>
           <p className="text-xs text-gray-500">
-            Backfill tools for connecting already-published Shopify listings to their UGIS records. New items created in UGIS with "Ready to list" link automatically — see the item's edit form.
+            Backfill tools for connecting already-published Shopify listings to their UGIS records. New items created in UGIS with "Ready to list" link automatically; see the item's edit form.
           </p>
         </div>
         <BulkMatch />

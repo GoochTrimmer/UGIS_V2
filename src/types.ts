@@ -44,6 +44,15 @@ export interface ConsigneeTag {
   is_store: boolean
 }
 
+// A vendor/stockist's own private list of who they source items from —
+// never visible to staff (no RLS access at all, not just hidden in UI).
+export interface ConsigneeSource {
+  id: string
+  owner_id: string
+  name: string
+  created_at: string
+}
+
 export interface Consignee {
   id: string
   name: string
@@ -79,6 +88,10 @@ export interface Item {
   brands: Brand[]
   consignee: Pick<Consignee, 'id' | 'name' | 'abbreviation' | 'is_default_store'> | null
   batch_id: string | null
+  // Private to the owning consignee — always null for staff (masked in
+  // items_view). null source_id = the consignee's own self-owned stock.
+  source_id: string | null
+  source_cost: number | null
   shopify_product_id: string | null
   shopify_variant_id: string | null
   shopify_admin_url: string | null

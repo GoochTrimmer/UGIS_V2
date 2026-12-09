@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutationState } from '@tanstack/react-query'
 import { formatSeason } from '../../lib/idGenerator'
 import { SHOPIFY_LINKING_KEY } from '../../hooks/useItems'
+import { useProfile } from '../../hooks/useProfile'
+import { useConsigneeSources } from '../../hooks/useConsigneeSources'
 import StatusMenu from './StatusMenu'
 import Modal from '../ui/Modal'
 import ItemForm from './ItemForm'
@@ -41,7 +43,7 @@ function BatchBadge({ item, batchCounts }: { item: Item; batchCounts: InventoryT
   return (
     <span
       className="text-[10px] font-semibold bg-surface-3 text-gray-400 rounded-full px-1.5 py-0.5 leading-none shrink-0"
-      title={`${counts.total} units added together — ${counts.inStock} still in stock`}
+      title={`${counts.total} units added together, ${counts.inStock} still in stock`}
     >
       {counts.inStock}/{counts.total} in stock
     </span>
@@ -137,6 +139,15 @@ function groupRows(items: Item[]): Row[] {
 }
 
 export default function InventoryTable({ items, sort, onSortChange, bulkMode, missingListingIds, batchCounts }: InventoryTableProps) {
+  const { profile } = useProfile()
+  const isConsigneeUser = profile.role === 'consignee'
+  // Empty for staff (RLS grants them no access at all) — only ever
+  // populated for a consignee viewing their own private source list.
+  const { data: sources = [] } = useConsigneeSources()
+  const sourceNames = useMemo(() => new Map(sources.map(s => [s.id, s.name])), [sources])
+  // 'N/A' for no source, matching exactly how the admin column falls
+  // back when there's no consignee — no separate "self-owned" wording.
+  const sourceLabel = (item: Item) => (item.source_id ? sourceNames.get(item.source_id) ?? '…' : 'N/A')
   const [editing, setEditing] = useState<Item | null>(null)
   const [deleting, setDeleting] = useState<Item | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -293,7 +304,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
         <div className={`flex items-center gap-1.5 ${indented ? 'pl-4' : ''}`}>
           {indented && <span className="text-gray-700">└</span>}
           {missingListingIds.has(item.id) ? (
-            <span className="text-red-400" title="Shopify listing was deleted — see the Actionable tab">✕</span>
+            <span className="text-red-400" title="Shopify listing was deleted, see the Actionable tab">✕</span>
           ) : (
             <ShopifyStatusDot item={item} pending={pendingShopifyLinkIds.has(item.id)} />
           )}
@@ -332,7 +343,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
       <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
         <StatusMenu itemId={item.id} currentStatus={item.status} sellingPrice={item.selling_price} />
       </td>
-      <td className="px-4 py-3 text-xs text-gray-400">{item.consignee?.name ?? 'N/A'}</td>
+      <td className="px-4 py-3 text-xs text-gray-400">{isConsigneeUser ? sourceLabel(item) : (item.consignee?.name ?? 'N/A')}</td>
       <td className="px-4 py-3 text-xs text-gray-500 text-right">
         {item.consignee && !item.consignee.is_default_store
           ? fmt(item.takeback_price)
@@ -416,7 +427,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
               ))}
             </div>
           </td>
-          <td className="px-4 py-3 text-xs text-gray-400">{first.consignee?.name ?? 'N/A'}</td>
+          <td className="px-4 py-3 text-xs text-gray-400">{isConsigneeUser ? sourceLabel(first) : (first.consignee?.name ?? 'N/A')}</td>
           <td className="px-4 py-3 text-xs text-gray-500 text-right">
             {uniformCost !== null ? fmt(uniformCost) : <span className="text-gray-700">varies</span>}
           </td>
@@ -468,7 +479,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
           </p>
           <p className="text-xs font-mono text-gray-500 leading-tight mt-0.5 flex items-center gap-1.5">
             {missingListingIds.has(item.id) ? (
-              <span className="text-red-400" title="Shopify listing was deleted — see the Actionable tab">✕</span>
+              <span className="text-red-400" title="Shopify listing was deleted, see the Actionable tab">✕</span>
             ) : (
               <ShopifyStatusDot item={item} pending={pendingShopifyLinkIds.has(item.id)} />
             )}

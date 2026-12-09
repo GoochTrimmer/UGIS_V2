@@ -68,7 +68,7 @@ export default function BrandForm({ brand, initialName, onSaved, onDone }: Brand
     const code = (err as { code?: string }).code ?? ''
     const msg = (err as { message?: string }).message ?? ''
     if (code === '23505' || msg.includes('duplicate key')) {
-      if (msg.includes('abbreviation')) return 'Duplicate abbreviation — choose a different one.'
+      if (msg.includes('abbreviation')) return 'Duplicate abbreviation. Choose a different one.'
       return 'A brand with those details already exists.'
     }
     return 'Something went wrong. Please try again.'
@@ -108,7 +108,7 @@ export default function BrandForm({ brand, initialName, onSaved, onDone }: Brand
             validate: v => {
               const norm = v.trim().toUpperCase()
               const dupe = brands.find(b => b.abbreviation === norm && b.id !== brand?.id)
-              return dupe ? 'Duplicate abbreviation — choose a different one.' : true
+              return dupe ? 'Duplicate abbreviation. Choose a different one.' : true
             },
           })}
           placeholder="CDG"

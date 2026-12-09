@@ -106,7 +106,7 @@ export default function Brands() {
             <div className="px-4 py-2.5 border-b border-amber-500/20">
               <p className="text-xs font-medium text-amber-400">Brand requests ({requests.length})</p>
               <p className="text-xs text-gray-600 mt-0.5">
-                Brand names from imports that looked like typos of an existing brand and were left undefined. Add the brand, or dismiss if it was a typo — then assign the brand to those items.
+                Brand names from imports that looked like typos of an existing brand and were left undefined. Add the brand, or dismiss it if it was a typo, then assign the brand to those items.
               </p>
             </div>
             <div className="divide-y divide-border">
