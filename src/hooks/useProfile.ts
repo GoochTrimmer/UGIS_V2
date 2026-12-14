@@ -4,7 +4,9 @@ import { useAuth } from './useAuth'
 import type { Consignee } from '../types'
 
 export interface Profile {
-  role: 'staff' | 'consignee'
+  // 'none': signed in, but no user_profiles row (e.g. its consignee was
+  // deleted). No access at all; App signs it out. See migration 029.
+  role: 'staff' | 'consignee' | 'none'
   consignee: Pick<Consignee, 'id' | 'name' | 'abbreviation'> | null
   // Staff set this login's current password (new login or reset), so it's
   // temporary: the app holds the user on a "set a new password" screen
@@ -12,11 +14,12 @@ export interface Profile {
   mustChangePassword: boolean
 }
 
-const STAFF_PROFILE: Profile = { role: 'staff', consignee: null, mustChangePassword: false }
+const NO_ACCESS_PROFILE: Profile = { role: 'none', consignee: null, mustChangePassword: false }
 
-// A user with no user_profiles row is staff (see auth_role() in
-// 012_consignee_accounts.sql) — every account that existed before this
-// feature keeps full access with nothing to backfill.
+// A user with no user_profiles row has NO access (auth_role() returns
+// 'none' for them since migration 029; it used to mean staff, which let a
+// deleted consignee's leftover login act as staff). Every staff account
+// has a profile row.
 async function fetchProfile(userId: string): Promise<Profile> {
   const { data, error } = await supabase
     .from('user_profiles')
@@ -24,7 +27,7 @@ async function fetchProfile(userId: string): Promise<Profile> {
     .eq('id', userId)
     .maybeSingle()
   if (error) throw error
-  if (!data) return STAFF_PROFILE
+  if (!data) return NO_ACCESS_PROFILE
   return {
     role: data.role as Profile['role'],
     consignee: data.consignee as unknown as Profile['consignee'],
@@ -43,7 +46,8 @@ export function useProfile() {
   })
 
   return {
-    profile: query.data ?? STAFF_PROFILE,
+    // Restrictive until known (and if the lookup fails).
+    profile: query.data ?? NO_ACCESS_PROFILE,
     loading: authLoading || (!!userId && query.isPending),
   }
 }

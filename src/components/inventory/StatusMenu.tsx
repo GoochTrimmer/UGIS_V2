@@ -3,6 +3,7 @@ import { useItemMutations } from '../../hooks/useItems'
 import { STATUS_CONFIG, SALE_CHANNEL_CONFIG, SALE_GEOGRAPHY_CONFIG, PAYMENT_TYPE_CONFIG, paymentTypeHasFee } from '../../lib/constants'
 import StatusBadge from '../ui/StatusBadge'
 import Modal from '../ui/Modal'
+import SaleReversalModal from './SaleReversalModal'
 import type { ItemStatus, SaleChannel, SaleGeography, PaymentType } from '../../types'
 
 interface StatusMenuProps {
@@ -19,6 +20,8 @@ export default function StatusMenu({ itemId, currentStatus, sellingPrice }: Stat
   const [geography, setGeography] = useState<SaleGeography | ''>('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
   const [cardFee, setCardFee] = useState('')
+  // Sold → anything else reverses the sale; held here until acknowledged.
+  const [reverseTo, setReverseTo] = useState<ItemStatus | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const { updateStatus } = useItemMutations()
 
@@ -36,6 +39,7 @@ export default function StatusMenu({ itemId, currentStatus, sellingPrice }: Stat
   const change = async (status: ItemStatus) => {
     setOpen(false)
     if (status === 'sold') { setSoldPrompt(true); return }
+    if (currentStatus === 'sold') { setReverseTo(status); return }
     await updateStatus.mutateAsync({ id: itemId, status })
   }
 
@@ -78,6 +82,14 @@ export default function StatusMenu({ itemId, currentStatus, sellingPrice }: Stat
           ))}
         </div>
       </Modal>
+
+      <SaleReversalModal
+        open={reverseTo !== null}
+        mode="change"
+        onClose={() => setReverseTo(null)}
+        onConfirm={async () => { if (reverseTo) await updateStatus.mutateAsync({ id: itemId, status: reverseTo }) }}
+        newStatusLabel={reverseTo ? STATUS_CONFIG[reverseTo].label : ''}
+      />
 
       {/* Sold details prompt */}
       <Modal open={soldPrompt} onClose={() => setSoldPrompt(false)} title="Record Sale Details">

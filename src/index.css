@@ -43,6 +43,19 @@
   .input {
     @apply w-full bg-surface-2 border border-border rounded px-3 py-2 text-sm text-white placeholder-muted focus:outline-none focus:border-gray-500 transition-colors;
   }
+  /* Native date pickers: the app is dark, so tell the browser to draw the
+     calendar icon (and popup) in its dark style. Without this the icon is
+     black on a near-black field and easy to miss. */
+  input[type='date'] {
+    color-scheme: dark;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.9;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+  }
   .label {
     @apply block text-xs font-medium text-gray-400 mb-1;
   }

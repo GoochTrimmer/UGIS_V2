@@ -7,6 +7,8 @@ import {
 import { useItems } from '../hooks/useItems'
 import { useBrands } from '../hooks/useBrands'
 import { useConsignees } from '../hooks/useConsignees'
+import { useConsigneeAccounts } from '../hooks/useConsigneeAccounts'
+import { countsForUpstairs, isVendorAccount } from '../lib/vendorItems'
 import { useProfile } from '../hooks/useProfile'
 import { useSoldDates } from '../hooks/useItemStatusHistory'
 import Layout from '../components/layout/Layout'
@@ -179,13 +181,23 @@ function ChartCard({ title, sub, children }: { title: string; sub?: string; chil
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function Statistics() {
-  const { data: allItems = [], isLoading } = useItems()
+  const { data: rawItems = [], isLoading: itemsLoading } = useItems()
   const { data: brands = [] } = useBrands()
   const { data: consignees = [] } = useConsignees()
   const { profile, loading: profileLoading } = useProfile()
   const isConsigneeUser = profileLoading || profile.role === 'consignee' // assume the more restrictive role while unresolved
 
   const { data: soldDates } = useSoldDates()
+  const { data: vendorAccounts, isLoading: accountsLoading } = useConsigneeAccounts()
+  const isLoading = itemsLoading || (!isConsigneeUser && accountsLoading)
+
+  // Upstairs' view leaves out vendor-account items (they rent space and
+  // keep their sales), except sales from before their login existed. A
+  // vendor's own view is all their own items, unchanged.
+  const allItems = useMemo(() => {
+    if (isConsigneeUser) return rawItems
+    return rawItems.filter(i => countsForUpstairs(i, vendorAccounts, soldDates?.get(i.id)))
+  }, [rawItems, isConsigneeUser, vendorAccounts, soldDates])
 
   const [brandFilters, setBrandFilters] = useState<string[]>([])
   const [consigneeFilters, setConsigneeFilters] = useState<string[]>([])
@@ -476,7 +488,10 @@ export default function Statistics() {
             />
             {!isConsigneeUser && (
               <MultiSelect
-                options={consignees.map(c => ({ value: c.id, label: c.name }))}
+                // Vendor accounts only if they still have counted (pre-login) sales.
+                options={consignees
+                  .filter(c => !isVendorAccount(c.id, vendorAccounts) || allItems.some(i => i.consignee_id === c.id))
+                  .map(c => ({ value: c.id, label: c.name }))}
                 selected={consigneeFilters}
                 onChange={setConsigneeFilters}
                 placeholder="consignees"

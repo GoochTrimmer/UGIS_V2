@@ -21,6 +21,12 @@ export const FIELD_LABELS: Record<string, string> = {
   trade_in_cash_offer: 'Trade-in Cash Offer',
   trade_in_credit_offer: 'Trade-in Credit Offer',
   trade_in_choice: 'Trade-in Outcome',
+  status_entry_removed: 'Removed Status Entry',
+  status_entry_merged: 'Merged Duplicate Entry',
+  added_date: 'Added Date',
+  sold_date: 'Sold Date',
+  // Date of any other status timeline entry, e.g. on_rental_date
+  ...Object.fromEntries(Object.entries(STATUS_CONFIG).map(([k, v]) => [`${k}_date`, `${v.label} Date`])),
 }
 
 export function fmtVal(field: string, v: unknown): string {
@@ -33,6 +39,10 @@ export function fmtVal(field: string, v: unknown): string {
   if (field === 'sale_channel') return SALE_CHANNEL_CONFIG[v as SaleChannel]?.label ?? String(v)
   if (field === 'sale_geography') return SALE_GEOGRAPHY_CONFIG[v as SaleGeography]?.label ?? String(v)
   if (field === 'shopify_needs_finishing') return v ? 'Draft' : 'Live'
+  if (field.endsWith('_date')) {
+    const d = new Date(`${String(v)}T12:00:00`)
+    return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' })
+  }
   if (field === 'trade_in_choice') return v === 'credit' ? 'Store Credit' : v === 'cash' ? 'Cash' : String(v)
   return String(v)
 }

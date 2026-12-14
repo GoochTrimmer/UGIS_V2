@@ -1,3 +1,4 @@
+import { tagOutlineClass } from '../lib/tagStyle'
 import { useState } from 'react'
 import { useItems } from '../hooks/useItems'
 import { useConsignees, useConsigneeMutations } from '../hooks/useConsignees'
@@ -231,7 +232,7 @@ export default function VendorSources() {
                   {viewing.tags.map(tag => (
                     <span
                       key={tag.id}
-                      className={`rounded px-1.5 py-0.5 border ${tag.is_store ? 'text-amber-400 border-amber-500/40' : 'text-gray-400 border-border'}`}
+                      className={`rounded px-1.5 py-0.5 border ${tagOutlineClass(tag, 'text-gray-400 border-border')}`}
                     >
                       {tag.name}
                     </span>

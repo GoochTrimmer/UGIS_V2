@@ -11,8 +11,12 @@ import BrandSelector from '../brands/BrandSelector'
 import SourcePicker from './SourcePicker'
 import StatusTimeline from './StatusTimeline'
 import ItemEditHistory from './ItemEditHistory'
+import { dateInputToIso, initItemDates, todayInput } from '../../lib/itemDates'
+import { useQueryClient } from '@tanstack/react-query'
 import Modal from '../ui/Modal'
 import Confirm from '../ui/Confirm'
+import SaleReversalModal from './SaleReversalModal'
+import { useConsigneeAccounts } from '../../hooks/useConsigneeAccounts'
 import BrandForm from '../brands/BrandForm'
 import ConsigneeForm from '../consignees/ConsigneeForm'
 import { STATUS_CONFIG, SEASON_PERIODS, YEAR_OPTIONS, SALE_CHANNEL_CONFIG, SALE_GEOGRAPHY_CONFIG, PAYMENT_TYPE_CONFIG, paymentTypeHasFee } from '../../lib/constants'
@@ -72,6 +76,11 @@ interface ItemFormValues {
   trade_in_cash_offer: string
   trade_in_credit_offer: string
   trade_in_choice: 'cash' | 'credit' | ''
+  // New items only: when it was added, and (if created with any status
+  // other than In Stock) since when it's had that status, e.g. the sold
+  // date. Calendar days, default today. See migration 024.
+  added_date: string
+  status_date: string
 }
 
 // Store-credit issuance/adjustment lives here on the History tab rather
@@ -373,8 +382,10 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   const { profile, loading: profileLoading } = useProfile()
   const isConsigneeUser = profileLoading || profile.role === 'consignee' // assume the more restrictive role while unresolved
   const [tab, setTab] = useState<'details' | 'history'>('details')
+  const qc = useQueryClient()
   const { data: consignees = [] } = useConsignees()
   const { data: allBrands = [] } = useBrands()
+  const { data: vendorAccounts } = useConsigneeAccounts()
   const [selectedBrands, setSelectedBrands] = useState<Brand[]>([])
   const [isConsigned, setIsConsigned] = useState(false)
   const [isTradeIn, setIsTradeIn] = useState(false)
@@ -405,6 +416,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       payment_type: '', card_fee: '', notes: '',
       ready_to_list: false, scheduled_drop_at: '',
       trade_in_cash_offer: '', trade_in_credit_offer: '', trade_in_choice: '',
+      added_date: todayInput(), status_date: todayInput(),
     }
   })
 
@@ -474,6 +486,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
         source_id: '', source_cost: '', cost_amount: '', takeback_price: '', selling_price: '', notes: '',
         ready_to_list: false, scheduled_drop_at: '',
         trade_in_cash_offer: '', trade_in_credit_offer: '', trade_in_choice: '',
+        added_date: todayInput(), status_date: todayInput(),
       })
     }
     setShopifyError(null)
@@ -611,6 +624,20 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
     }
   }
 
+  // Saving a sold item with a different status reverses the sale (its sale
+  // details are cleared below): the user must acknowledge that first.
+  const [pendingReversal, setPendingReversal] = useState<ItemFormValues | null>(null)
+  // Set when the sale was already reversed from the History tab (deleting
+  // its Sold entry), so the form's now-stale item.status doesn't ask again.
+  const [saleReversedInHistory, setSaleReversedInHistory] = useState(false)
+  const submitOrConfirm = (data: ItemFormValues) => {
+    if (item?.status === 'sold' && data.status !== 'sold' && !saleReversedInHistory) {
+      setPendingReversal(data)
+      return
+    }
+    onSubmit(data)
+  }
+
   const onSubmit = (data: ItemFormValues) => {
     const payload = buildPayload(data)
     const shouldPushDraft = data.ready_to_list && !item?.shopify_product_id
@@ -625,6 +652,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
     void (async () => {
       try {
         let targetId: string
+        let createdIds: string[] = []
         if (item) {
           await update.mutateAsync({ id: item.id, readable_id: item.readable_id, ...payload })
           targetId = item.id
@@ -634,9 +662,23 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           // (see shopify-create-draft) — any one unit's id works to drive
           // that, so the first is as good as any.
           targetId = createdRows[0].id
+          createdIds = createdRows.map(r => r.id)
         } else {
           const created = await create.mutateAsync(payload)
           targetId = (created as { id: string }).id
+          createdIds = [targetId]
+        }
+        // Back-date the new item's timeline if a date other than today was
+        // chosen (today is what the database records by itself).
+        if (!item) {
+          const today = todayInput()
+          const hasStatusDate = data.status !== 'in_stock'
+          if (data.added_date !== today || (hasStatusDate && data.status_date !== today)) {
+            const addedAt = dateInputToIso(data.added_date || today)
+            const statusAt = hasStatusDate ? dateInputToIso(data.status_date || today) : null
+            await initItemDates(createdIds.map(id => ({ item_id: id, added_at: addedAt, status_at: statusAt })))
+            await qc.invalidateQueries({ queryKey: ['item-status-history'] })
+          }
         }
         if (shouldPushDraft) await pushToShopify(targetId)
       } catch (err) {
@@ -812,7 +854,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   )
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(submitOrConfirm)} className="space-y-5">
       {item && (
         <div className="flex gap-4 border-b border-border">
           <button
@@ -845,7 +887,14 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           {item!.trade_in_choice === 'credit' && <TradeInCreditManager item={item!} />}
           <div>
             <label className="label mb-1.5">Status History</label>
-            <StatusTimeline itemId={item!.id} />
+            <StatusTimeline
+              itemId={item!.id}
+              itemName={item!.name}
+              soldPrice={item!.sold_price}
+              // Keep the Details tab's Status in step, so saving the form
+              // afterwards can't put the deleted status straight back.
+              onStatusRolledBack={status => { setValue('status', status); setSaleReversedInHistory(true) }}
+            />
           </div>
           <div>
             <label className="label mb-1.5">Other Changes</label>
@@ -967,6 +1016,50 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           ))}
         </select>
       </div>
+
+      {/* Dates — new items only (an existing item's are edited on its
+          History tab). Added date always; created straight into another
+          status (e.g. entering a sale after the fact), also since when. */}
+      {!item && (
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="label">Added date</label>
+            <input
+              className="input"
+              type="date"
+              max={todayInput()}
+              {...register('added_date', {
+                required: 'Required',
+                validate: v => v <= todayInput() || 'Can’t be in the future',
+              })}
+            />
+            {errors.added_date && <p className="text-xs text-red-400 mt-1">{errors.added_date.message}</p>}
+          </div>
+          {watchedStatus !== 'in_stock' && (
+            <div>
+              <label className="label">
+                {watchedStatus === 'sold' ? 'Sold date' : `${STATUS_CONFIG[watchedStatus]?.label ?? 'Status'} since`}
+              </label>
+              <input
+                className="input"
+                type="date"
+                min={watch('added_date') || undefined}
+                max={todayInput()}
+                {...register('status_date', {
+                  validate: v => {
+                    if (getValues('status') === 'in_stock') return true
+                    if (!v) return 'Required'
+                    if (v > todayInput()) return 'Can’t be in the future'
+                    if (v < getValues('added_date')) return 'Can’t be before the added date'
+                    return true
+                  },
+                })}
+              />
+              {errors.status_date && <p className="text-xs text-red-400 mt-1">{errors.status_date.message}</p>}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Consignment toggle. Staff: the real (outer) relationship — on
           behalf of one of Upstairs Garments' consignees. Consignee
@@ -1120,6 +1213,19 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       {isConsigned ? (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
+            {/* Upstairs adding/editing for a vendor account: they rent space
+                and keep their sales, so there's no take-back to enter (and
+                their own Cost is private to them). An older item that
+                already has one, e.g. a sale from before their login, still
+                shows it. */}
+            {!isConsigneeUser && !!watchedConsigneeId && vendorAccounts?.has(watchedConsigneeId) && item?.takeback_price == null ? (
+            <div>
+              <label className="label">Take-back Price</label>
+              <div className="input text-gray-500 text-xs leading-snug h-auto py-2 cursor-default">
+                None: vendor account. They keep their sales and track their own cost.
+              </div>
+            </div>
+            ) : (
             <div>
               <label className="label">{isConsigneeUser ? (isInnerSourced ? 'Take-back Price' : 'Cost') : 'Take-back Price'}</label>
               <input
@@ -1130,6 +1236,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
                 placeholder="0.00"
               />
             </div>
+            )}
             <div>
               <label className="label">Selling Price</label>
               <input className="input" type="number" step="0.01" {...register('selling_price')} placeholder="0.00" />
@@ -1346,6 +1453,16 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
           {submitLabel}
         </button>
       </div>
+
+      <SaleReversalModal
+        open={pendingReversal !== null}
+        mode="change"
+        onClose={() => setPendingReversal(null)}
+        onConfirm={() => { const d = pendingReversal; setPendingReversal(null); if (d) onSubmit(d) }}
+        itemName={item?.name}
+        soldPrice={item?.sold_price}
+        newStatusLabel={pendingReversal ? STATUS_CONFIG[pendingReversal.status].label : ''}
+      />
 
       <Modal open={showNewBrand} onClose={() => setShowNewBrand(false)} title="New Brand">
         <BrandForm onDone={() => setShowNewBrand(false)} />

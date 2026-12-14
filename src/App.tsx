@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { supabase } from './lib/supabase'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './hooks/useAuth'
 import { useProfile } from './hooks/useProfile'
@@ -18,6 +20,20 @@ interface ProtectedProps {
   children: React.ReactNode
 }
 
+// Signs the session out straight away; the message stays until they leave.
+function NoAccess() {
+  useEffect(() => { void supabase.auth.signOut() }, [])
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4">
+      <div className="card max-w-sm w-full p-6 space-y-3 text-center">
+        <h1 className="text-sm font-semibold text-white">This account no longer has access</h1>
+        <p className="text-xs text-gray-400">It has been removed. If you think this is a mistake, contact Upstairs Garments.</p>
+        <a href="/login" className="btn-ghost inline-block text-xs">Back to sign in</a>
+      </div>
+    </div>
+  )
+}
+
 function Protected({ children }: ProtectedProps) {
   const { session, loading } = useAuth()
   const { profile, loading: profileLoading } = useProfile()
@@ -29,6 +45,8 @@ function Protected({ children }: ProtectedProps) {
     )
   }
   if (!session) return <Navigate to="/login" replace />
+  // Login without a profile (its consignee was deleted): no access at all.
+  if (profile.role === 'none') return <NoAccess />
   // Temp password from staff: nothing else is reachable until it's replaced.
   if (profile.mustChangePassword) return <SetPassword />
   return <>{children}</>

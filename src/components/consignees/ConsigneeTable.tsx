@@ -1,3 +1,4 @@
+import { tagOutlineClass } from '../../lib/tagStyle'
 import type { ConsigneeTag } from '../../types'
 
 export interface ConsigneeTableRow {
@@ -45,9 +46,7 @@ export default function ConsigneeTable({ rows, onView, onEdit, onDelete, emptyMe
               {row.tags.map(tag => (
                 <span
                   key={tag.id}
-                  className={`ml-2 text-xs rounded px-1.5 py-0.5 border ${
-                    tag.is_store ? 'text-amber-400 border-amber-500/40' : 'text-gray-500 border-border'
-                  }`}
+                  className={`ml-2 text-xs rounded px-1.5 py-0.5 border ${tagOutlineClass(tag)}`}
                 >
                   {tag.name}
                 </span>

@@ -85,6 +85,10 @@ export function guessColumnMapping(headers: string[]): Record<string, string> {
     ['readable_id',    /^id$|item.?id|readable.?id/i],
     // Before 'name' so "Item Qty" doesn't get claimed by name's /item/.
     ['quantity',       /quantity|\bqty\b|^units?$/i],
+    // Before 'name'/'selling'/'sold_price': "Date Added", "Sold Date"
+    // (but never "Listed Price" or "Sold Price").
+    ['added_date',     /added|list(ed|ing)[\s_-]*(date|on)/i],
+    ['sold_date',      /sold[\s_-]*(date|on)|date[\s_-]*sold/i],
     ['name',           /name|item|description|title/i],
     ['brand',          /brand/i],
     ['size',           /size/i],

@@ -4,6 +4,7 @@ import { formatSeason } from '../../lib/idGenerator'
 import { SHOPIFY_LINKING_KEY } from '../../hooks/useItems'
 import { useProfile } from '../../hooks/useProfile'
 import { useConsigneeSources } from '../../hooks/useConsigneeSources'
+import { useConsigneeAccounts } from '../../hooks/useConsigneeAccounts'
 import StatusMenu from './StatusMenu'
 import Modal from '../ui/Modal'
 import ItemForm from './ItemForm'
@@ -146,7 +147,8 @@ function groupRows(items: Item[]): Row[] {
 export default function InventoryTable({ items, sort, onSortChange, bulkMode, missingListingIds, batchCounts }: InventoryTableProps) {
   const { profile } = useProfile()
   const isConsigneeUser = profile.role === 'consignee'
-  const completeness = { vendorView: isConsigneeUser }
+  const { data: vendorAccounts } = useConsigneeAccounts()
+  const completeness = { vendorView: isConsigneeUser, vendorConsigneeIds: vendorAccounts ? new Set(vendorAccounts.keys()) : undefined }
   // Empty for staff (RLS grants them no access at all) — only ever
   // populated for a consignee viewing their own private source list.
   const { data: sources = [] } = useConsigneeSources()
@@ -206,7 +208,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
     const valueOf = sort.field === 'price' ? priceOf : (i: Item) => costValue(i, isConsigneeUser) ?? 0
     const factor = sort.dir === 'asc' ? 1 : -1
     return [...items].sort((a, b) => factor * (valueOf(a) - valueOf(b)))
-  }, [items, sort, isConsigneeUser])
+  }, [items, sort, isConsigneeUser, vendorAccounts])
 
   // Bulk mode skips grouping entirely — selection targets individual
   // rows, and "select a collapsed group" isn't a thing it supports (yet).

@@ -1,3 +1,4 @@
+import { tagPillClass } from '../../lib/tagStyle'
 import { useState } from 'react'
 import { useConsignees } from '../../hooks/useConsignees'
 import { useConsigneeTags, useConsigneeTagMutations } from '../../hooks/useConsigneeTags'
@@ -61,9 +62,7 @@ export default function TagPicker({ consignee }: { consignee: Consignee }) {
         {consignee.tags.map(tag => (
           <span
             key={tag.id}
-            className={`inline-flex items-center gap-1 text-xs rounded-full px-2 py-0.5 border ${
-              tag.is_store ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-border bg-surface-3 text-gray-300'
-            }`}
+            className={`inline-flex items-center gap-1 text-xs rounded-full px-2 py-0.5 border ${tagPillClass(tag)}`}
           >
             {tag.name}
             {!tag.is_store && (

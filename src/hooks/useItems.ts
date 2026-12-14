@@ -1,3 +1,4 @@
+import { STATUS_CONFIG } from '../lib/constants'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { generateReadableId, generateReadableIdBatch } from '../lib/idGenerator'
@@ -162,6 +163,9 @@ export const SHOPIFY_LINKING_KEY = ['shopify-linking']
 // otherwise invalidate (and refetch) after every single item, producing a
 // visible fade-in/out flicker between each one.
 
+// The details that only mean something while an item is sold.
+export const SALE_FIELDS = ['sold_price', 'sale_channel', 'sale_geography', 'payment_type', 'card_fee'] as const
+
 export async function updateItemStatus({ id, status, sold_price, sale_channel, sale_geography, payment_type, card_fee }: {
   id: string
   status: ItemStatus
@@ -175,6 +179,13 @@ export async function updateItemStatus({ id, status, sold_price, sale_channel, s
   const currentItem = currentRaw ? normalizeItem(currentRaw as unknown as RawItem) : null
 
   const patch: Record<string, unknown> = { status }
+  // Moving a sold item to any other status reverses the sale: clear its
+  // sale details too (the caller has already had the user acknowledge
+  // this, see SaleReversalModal), so it leaves no trace in Statistics.
+  const reversingSale = currentItem?.status === 'sold' && status !== 'sold'
+  if (reversingSale) {
+    sold_price = null; sale_channel = null; sale_geography = null; payment_type = null; card_fee = null
+  }
   if (sold_price !== undefined) patch.sold_price = sold_price
   if (sale_channel !== undefined) patch.sale_channel = sale_channel
   if (sale_geography !== undefined) patch.sale_geography = sale_geography
@@ -208,6 +219,52 @@ export async function updateItemStatus({ id, status, sold_price, sale_channel, s
     }
     await syncShopifyCollectionIfNeeded(currentItem.status, status, currentItem.shopify_product_id, currentItem.shopify_variant_id)
   }
+}
+
+// Permanently removes one mistaken status timeline entry (never the first),
+// from an item's History tab — see migration 026. If it was the latest
+// entry, the item's status rolls back to the previous one; that rollback
+// gets logged and, for a Shopify-linked item, synced like any status change.
+// Returns the item's status afterwards.
+export async function deleteStatusEntry(params: {
+  itemId: string
+  itemName: string
+  historyId: string
+  entryLabel: string // e.g. "Sold · 1 Dec 2024", for the History log
+}): Promise<ItemStatus> {
+  const { data, error } = await supabase.rpc('delete_status_entry', { p_item_id: params.itemId, p_history_id: params.historyId })
+  if (error) throw error
+  const result = data as {
+    deleted_status: ItemStatus; old_status: ItemStatus; new_status: ItemStatus
+    sale_cleared: boolean; merged_status: ItemStatus | null; merged_at: string | null; cleared: Partial<Record<typeof SALE_FIELDS[number], unknown>> | null
+  }
+
+  const changes: Record<string, { from: unknown; to: unknown }> = {
+    status_entry_removed: { from: params.entryLabel, to: null },
+  }
+  // Its neighbours had the same status, so the later one went too (028).
+  if (result.merged_status && result.merged_at) {
+    const label = STATUS_CONFIG[result.merged_status]?.label ?? result.merged_status
+    const day = new Date(result.merged_at).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' })
+    changes.status_entry_merged = { from: `${label} · ${day}`, to: null }
+  }
+  const rolledBack = result.old_status !== result.new_status
+  if (rolledBack) changes.status = { from: result.old_status, to: result.new_status }
+  // Undoing a sale cleared its details server-side (migration 027).
+  for (const f of SALE_FIELDS) {
+    const before = result.cleared?.[f]
+    if (before !== null && before !== undefined) changes[f] = { from: before, to: null }
+  }
+  // No snapshot: History's Revert can't bring a deleted entry back.
+  await writeItemLog({ item_id: params.itemId, item_name: params.itemName, field_changes: changes, snapshot_before: {} })
+
+  if (rolledBack) {
+    const { data: links } = await supabase
+      .from('items').select('shopify_product_id, shopify_variant_id').eq('id', params.itemId).maybeSingle()
+    const l = links as { shopify_product_id: string | null; shopify_variant_id: string | null } | null
+    await syncShopifyCollectionIfNeeded(result.old_status, result.new_status, l?.shopify_product_id ?? null, l?.shopify_variant_id ?? null)
+  }
+  return result.new_status
 }
 
 export async function deleteItem(id: string): Promise<void> {

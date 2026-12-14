@@ -1,3 +1,4 @@
+import { tagOutlineClass } from '../lib/tagStyle'
 import { useState } from 'react'
 import { useConsignees, useConsigneeMutations, useConsigneeItemCounts } from '../hooks/useConsignees'
 import { useConsigneeAccounts, useConsigneeAccountMutations } from '../hooks/useConsigneeAccounts'
@@ -8,6 +9,7 @@ import SlideOver from '../components/ui/SlideOver'
 import ConsigneeTable from '../components/consignees/ConsigneeTable'
 import ConsigneeForm from '../components/consignees/ConsigneeForm'
 import Confirm from '../components/ui/Confirm'
+import StrictConfirmModal from '../components/ui/StrictConfirmModal'
 import Spinner from '../components/ui/Spinner'
 import { STATUS_CONFIG } from '../lib/constants'
 import type { Consignee } from '../types'
@@ -152,7 +154,7 @@ function ConsigneePanel({ consignee }: { consignee: Consignee }) {
             {consignee.tags.map(tag => (
               <span
                 key={tag.id}
-                className={`rounded px-1.5 py-0.5 border ${tag.is_store ? 'text-amber-400 border-amber-500/40' : 'text-gray-400 border-border'}`}
+                className={`rounded px-1.5 py-0.5 border ${tagOutlineClass(tag, 'text-gray-400 border-border')}`}
               >
                 {tag.name}
               </span>
@@ -235,16 +237,23 @@ export default function Consignees() {
 
   const { data: accounts } = useConsigneeAccounts()
 
-  // The store (Upstairs Garments itself) is pinned to the top; everyone
-  // else stays alphabetical, as fetched.
+  // Order: the store (Upstairs Garments itself), then consignees with their
+  // own login (vendors/stockists), then ones with any tag, then the rest.
+  // Alphabetical within each group: the sort is stable over the fetched
+  // A–Z order. Creating a login refetches accounts, so it moves up at once.
+  const rank = (c: typeof consignees[number]) =>
+    c.is_default_store ? 0 : accounts?.has(c.id) ? 1 : c.tags.length > 0 ? 2 : 3
   const filtered = consignees
     .filter(c =>
       !search ||
       c.name.toLowerCase().includes(search.toLowerCase()) ||
       c.abbreviation.toLowerCase().includes(search.toLowerCase())
     )
-    .sort((a, b) => Number(b.is_default_store) - Number(a.is_default_store))
+    .sort((a, b) => rank(a) - rank(b))
   const byId = (id: string) => consignees.find(c => c.id === id) ?? null
+  const deletingAccount = deleting ? accounts?.get(deleting.id) ?? null : null
+  const deletingCount = deleting ? itemCounts.get(deleting.id) ?? 0 : 0
+  const deletingIsSerious = !!deletingAccount || deletingCount > 0
 
   return (
     <Layout>
@@ -310,14 +319,48 @@ export default function Consignees() {
           <ConsigneeForm consignee={consignees.find(c => c.id === editing.id) ?? editing} onDone={() => setEditing(null)} />
         )}
       </Modal>
+      {/* A consignee with a login or items gets the strict popup; an empty
+          one without a login just needs a plain confirm. */}
       <Confirm
-        open={!!deleting}
+        open={!!deleting && !deletingIsSerious}
         onClose={() => setDeleting(null)}
         onConfirm={() => remove.mutateAsync(deleting!.id)}
         title="Delete Consignee"
-        message={`Delete "${deleting?.name}"? Items linked to this consignee will have their consignee cleared.`}
+        message={`Delete "${deleting?.name}"? It has no items and no login.`}
         danger
       />
+      <StrictConfirmModal
+        open={!!deleting && deletingIsSerious}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => remove.mutateAsync(deleting!.id)}
+        title="Delete consignee"
+        headline={<>This permanently deletes “{deleting?.name}”.</>}
+        acknowledgement={deletingAccount
+          ? <>I understand this login and its inventory will be permanently deleted.</>
+          : <>I understand this consignee will be permanently deleted.</>}
+        confirmLabel="Delete permanently"
+      >
+        <ul className="list-disc pl-5 text-gray-300 space-y-1 text-xs">
+          {deletingAccount && (
+            <li>
+              Their login <span className="text-white">{deletingAccount.email ?? ''}</span> is deleted. They are signed out
+              everywhere and can no longer sign in with it.
+            </li>
+          )}
+          {deletingAccount ? (
+            <li>
+              Their inventory is deleted{deletingCount > 0 ? <> ({deletingCount} item{deletingCount === 1 ? '' : 's'})</> : null}, along
+              with its history. Sales from before their login was created are kept for Upstairs’ records, with no consignee.
+            </li>
+          ) : deletingCount > 0 ? (
+            <li>
+              Its {deletingCount} item{deletingCount === 1 ? '' : 's'} stay in inventory but lose their consignee, and will need reassigning.
+            </li>
+          ) : null}
+          {deletingAccount && <li>Their private consignee list and notes are deleted too.</li>}
+          <li>This cannot be undone.</li>
+        </ul>
+      </StrictConfirmModal>
     </Layout>
   )
 }

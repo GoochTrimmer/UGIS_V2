@@ -5,6 +5,9 @@ import { invokeEdgeFunction } from '../lib/edgeFunctions'
 export interface ConsigneeAccount {
   userId: string
   email: string | null
+  // When the vendor login was created. Their sales from then on are theirs
+  // alone and leave Upstairs' Statistics (see lib/vendorItems.ts).
+  since: string
 }
 
 // Staff-only lookup of which consignees have a login — keyed by
@@ -16,12 +19,12 @@ export function useConsigneeAccounts() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('user_profiles')
-        .select('id, consignee_id, email')
+        .select('id, consignee_id, email, created_at')
         .eq('role', 'consignee')
       if (error) throw error
       const map = new Map<string, ConsigneeAccount>()
-      for (const row of data as { id: string; consignee_id: string; email: string | null }[]) {
-        map.set(row.consignee_id, { userId: row.id, email: row.email })
+      for (const row of data as { id: string; consignee_id: string; email: string | null; created_at: string }[]) {
+        map.set(row.consignee_id, { userId: row.id, email: row.email, since: row.created_at })
       }
       return map
     },

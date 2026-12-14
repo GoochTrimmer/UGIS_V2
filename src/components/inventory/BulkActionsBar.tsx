@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { updateItemStatus, deleteItem, pushItemShopifyDraft } from '../../hooks/useItems'
 import { STATUS_CONFIG, SALE_CHANNEL_CONFIG, SALE_GEOGRAPHY_CONFIG, PAYMENT_TYPE_CONFIG, paymentTypeHasFee } from '../../lib/constants'
 import Modal from '../ui/Modal'
+import SaleReversalModal from './SaleReversalModal'
 import Confirm from '../ui/Confirm'
 import type { Item, ItemStatus, SaleChannel, SaleGeography, PaymentType } from '../../types'
 
@@ -93,7 +94,14 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
     if (res.failed.length === 0) onClear()
   }
 
-  const applyStatus = () => void run(item => updateItemStatus({ id: item.id, status }), itemsNeedingStatus)
+  // Moving sold items to another status reverses their sales: ask first.
+  const [reversalOpen, setReversalOpen] = useState(false)
+  const soldBeingReversed = status === 'sold' ? 0 : itemsNeedingStatus.filter(i => i.status === 'sold').length
+  const runStatus = () => run(item => updateItemStatus({ id: item.id, status }), itemsNeedingStatus)
+  const applyStatus = () => {
+    if (soldBeingReversed > 0) { setReversalOpen(true); return }
+    void runStatus()
+  }
 
   const quickMarkSold = () => void run(item => updateItemStatus({ id: item.id, status: 'sold' }), itemsNeedingStatus)
 
@@ -249,6 +257,16 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
           </div>
         </div>
       </Modal>
+
+      <SaleReversalModal
+        open={reversalOpen}
+        mode="change"
+        onClose={() => setReversalOpen(false)}
+        // Close first so the bar's own progress shows while it runs.
+        onConfirm={() => { setReversalOpen(false); void runStatus() }}
+        itemCount={soldBeingReversed}
+        newStatusLabel={STATUS_CONFIG[status].label}
+      />
 
       <Confirm
         open={deleting}

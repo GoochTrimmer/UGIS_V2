@@ -38,6 +38,10 @@ export interface CompletenessOptions {
   // from one of their own consignees. The shared cost_amount/takeback_price
   // columns are Upstairs Garments' side and aren't filled in by them.
   vendorView?: boolean
+  // Upstairs' view: consignees that have their own vendor login. They rent
+  // space and keep their sales, so Upstairs has no take-back on their
+  // items and doesn't need one filled in (see lib/vendorItems.ts).
+  vendorConsigneeIds?: Set<string>
 }
 
 // Every non-Shopify field an item can carry — Shopify listing state (live /
@@ -75,7 +79,8 @@ export function getMissingFields(item: CompletenessItem, opts: CompletenessOptio
         : { key: 'source_cost', label: 'Cost', priority: true })
     }
   } else if (isConsigned) {
-    if (item.takeback_price == null) missing.push({ key: 'takeback_price', label: 'Take-back Price', priority: true })
+    const vendorAccountItem = !!item.consignee_id && !!opts.vendorConsigneeIds?.has(item.consignee_id)
+    if (item.takeback_price == null && !vendorAccountItem) missing.push({ key: 'takeback_price', label: 'Take-back Price', priority: true })
   } else if (item.cost_amount == null) {
     missing.push({ key: 'cost_amount', label: 'Cost', priority: true })
   }

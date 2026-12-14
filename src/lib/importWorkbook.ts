@@ -68,7 +68,7 @@ function finish(ws: WorkSheet, lastRow: number) {
 // Rows 1..BOX_ROWS: title bar, merged instructions, colour key, blank spacer.
 // The importer finds the real header row on its own, so these rows can be
 // deleted (or left) without affecting the import.
-const BODY_ROWS = 8
+const BODY_ROWS = 9
 const KEY_ROW = 1 + BODY_ROWS        // 0-based
 const HEADER_ROW = KEY_ROW + 2       // one blank spacer row in between
 const BOX_ROWS = HEADER_ROW          // = rows 1..BOX_ROWS in Excel numbering

@@ -12,8 +12,8 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // brands, a consigned item, a sold item, and two multi-quantity rows.
 const TEST_ROWS: SheetRow[] = [
   { 'Item Name *': 'AW11 Undercover "Scab" Motorcycle Jacket', 'Brand': 'Undercover', 'Size': 'L', 'Season': 'AW11', 'Status': 'in_stock', 'Cost': 1200, 'Listed Price': 2400, 'Notes': 'Light wear on collar' },
-  { 'Item Name *': 'SS01 Helmut Lang Astro Parka', 'Brand': 'Helmut Lang', 'Size': 'M', 'Season': 'SS01', 'Cost': 950, 'Listed Price': 1600 },
-  { 'Item Name *': 'AW05 Raf Simons Consumed Bomber', 'Brand': 'Raf Simons', 'Size': '48', 'Season': 'AW05', 'Status': 'sold', 'Cost': 2800, 'Listed Price': 3400, 'Sold Price': 3200, 'Sale Channel': 'in_store', 'Sale Geography': 'overseas', 'Notes': 'Sold to client, Tokyo' },
+  { 'Item Name *': 'SS01 Helmut Lang Astro Parka', 'Brand': 'Helmut Lang', 'Size': 'M', 'Season': 'SS01', 'Added Date': '15/10/2024', 'Cost': 950, 'Listed Price': 1600 },
+  { 'Item Name *': 'AW05 Raf Simons Consumed Bomber', 'Brand': 'Raf Simons', 'Size': '48', 'Season': 'AW05', 'Status': 'sold', 'Added Date': '2024-11-02', 'Sold Date': '2024-12-01', 'Cost': 2800, 'Listed Price': 3400, 'Sold Price': 3200, 'Sale Channel': 'in_store', 'Sale Geography': 'overseas', 'Notes': 'Sold to client, Tokyo' },
   { 'Item Name *': 'SS18 CDG Homme Plus Tuxedo Blazer', 'Brand': 'Comme des Garçons Homme Plus', 'Size': 'S', 'Season': 'SS18', 'Status': 'reserved', 'Consignee': 'Acme Store', 'Take-back Price': 900, 'Listed Price': 1200 },
   { 'Item Name *': 'AW10 Undercover x Nike Gyakusou Jacket', 'Brand': 'Undercover, Nike', 'Size': 'XL', 'Season': 'AW10', 'Cost': 480, 'Listed Price': 900, 'Notes': 'Nike collab capsule' },
   { 'Item Name *': 'Resort 22 Yohji Yamamoto Pleated Trousers', 'Brand': 'Yohji Yamamoto', 'Size': '3', 'Season': 'R22', 'Cost': 720, 'Listed Price': 1100 },

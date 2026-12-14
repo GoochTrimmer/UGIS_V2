@@ -16,6 +16,7 @@ import { formatSeason } from '../lib/idGenerator'
 import { SALE_CHANNEL_CONFIG, SALE_GEOGRAPHY_CONFIG } from '../lib/constants'
 import { writeItemLog } from '../lib/itemLog'
 import { isExampleId, type SheetRow } from '../lib/importTemplate'
+import { dateInputToIso, excelSerialToDay, fetchItemDates, initItemDates, isoToDateInput, parseSheetDate, setItemDates, todayInput, type InitDatesRow, type SetDateRow } from '../lib/itemDates'
 import type { Brand, Consignee, ItemStatus, SaleChannel, SaleGeography } from '../types'
 
 // ─── Normalizers ──────────────────────────────────────────────────────────────
@@ -43,6 +44,8 @@ function normalizeSaleGeography(raw: string): SaleGeography | null {
 // in-app template, the export and the generator script can't drift apart.
 
 async function exportToExcel(items: ReturnType<typeof useItems>['data']) {
+  // Added / sold dates come from each item's status timeline.
+  const dates = await fetchItemDates()
   const rows: SheetRow[] = (items ?? []).map(item => ({
     'ID':              item.readable_id,
     'Item Name *':     item.name,
@@ -52,6 +55,8 @@ async function exportToExcel(items: ReturnType<typeof useItems>['data']) {
     'Size':            item.size ?? '',
     'Season':          formatSeason(item.season_year, item.season_period, item.season_custom),
     'Status':          item.status,
+    'Added Date':      dates.get(item.id)?.added ? isoToDateInput(dates.get(item.id)!.added!) : '',
+    'Sold Date':       item.status === 'sold' && dates.get(item.id)?.sold ? isoToDateInput(dates.get(item.id)!.sold!) : '',
     'Consignee':       item.consignee?.name ?? '',
     'Cost':            item.cost_amount ?? '',
     'Take-back Price': item.takeback_price ?? '',
@@ -77,6 +82,8 @@ const UGIS_FIELDS = [
   { value: 'readable_id',  label: 'Item ID (for updates)' },
   { value: 'name',         label: 'Item Name' },
   { value: 'quantity',     label: 'Quantity (new items)' },
+  { value: 'added_date',   label: 'Added Date' },
+  { value: 'sold_date',    label: 'Sold Date' },
   { value: 'brand',        label: 'Brand(s)' },
   { value: 'size',         label: 'Size' },
   { value: 'season',       label: 'Season' },
@@ -97,6 +104,8 @@ interface ParsedRow {
   readableId: string | null
   name: string
   quantity: number
+  addedDate: string | null   // 'YYYY-MM-DD'
+  soldDate: string | null
   brandNames: string[]
   size: string | null
   season: ReturnType<typeof parseSeason>
@@ -179,16 +188,39 @@ function parseRows(
         }
       }
 
+      // Dates: optional. A bad or future date blocks the row rather than
+      // being silently dropped.
+      const today = todayInput()
+      const parseDay = (field: string, label: string): string | null => {
+        const raw = get(row, field)
+        if (!raw) return null
+        const day = parseSheetDate(raw)
+        if (!day) { errors.push(`${label} "${raw}" isn't a date (use YYYY-MM-DD or DD/MM/YYYY)`); return null }
+        if (day > today) { errors.push(`${label} ${raw} is in the future`); return null }
+        return day
+      }
+      const soldDate = parseDay('sold_date', 'Sold Date')
+      // A Sold Date with no Added Date: assume it was added the same day.
+      const addedDate = parseDay('added_date', 'Added Date') ?? (readableId ? null : soldDate)
+      if (addedDate && soldDate && soldDate < addedDate) errors.push('Sold Date is before Added Date')
+      // Blank Status + a Sold Date = sold; any other explicit status with a
+      // Sold Date is a contradiction.
+      const statusRaw = get(row, 'status')
+      const status = !statusRaw && soldDate ? 'sold' as const : normalizeStatus(statusRaw)
+      if (soldDate && status !== 'sold' && !readableId) errors.push(`Sold Date given but Status is "${statusRaw}"`)
+
       return {
         index: i,
         sheetRow: sheetRows[i] ?? i + 2,
         readableId,
         name,
         quantity,
+        addedDate,
+        soldDate,
         brandNames,
         size: get(row, 'size').toUpperCase() || null,
         season: parseSeason(get(row, 'season')),
-        status: normalizeStatus(get(row, 'status')),
+        status,
         consigneeName: get(row, 'consignee') || null,
         cost: parseNum('cost'),
         takeback: parseNum('takeback'),
@@ -261,7 +293,9 @@ export default function Import() {
 
   // Rows with a readable_id that matches an existing item → update
   const updateRows = useMemo(
-    () => parsedRows.filter(r => r.readableId && readableIdMap.has(r.readableId.toLowerCase())),
+    () => parsedRows
+      .filter(r => r.readableId && readableIdMap.has(r.readableId.toLowerCase()))
+      .filter(r => r.errors.length === 0),
     [parsedRows, readableIdMap],
   )
 
@@ -395,6 +429,17 @@ export default function Import() {
 
   const loadSheet = useCallback((wb: XLSX.WorkBook, sheetName: string) => {
     const ws = wb.Sheets[sheetName]
+    // Real Excel date cells otherwise come through as US-style text
+    // ("1/15/24"), which reads ambiguously day-first. Rewrite their display
+    // text as YYYY-MM-DD from the underlying day count.
+    for (const [addr, cell] of Object.entries(ws)) {
+      if (addr.startsWith('!')) continue
+      const c = cell as XLSX.CellObject
+      const fmt = typeof c.z === 'string' ? c.z.replace(/\[[^\]]*\]|"[^"]*"/g, '') : ''
+      if (c.t === 'n' && typeof c.v === 'number' && /[dy]/i.test(fmt) && !/general/i.test(fmt)) {
+        c.w = excelSerialToDay(c.v)
+      }
+    }
     const data = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true }) as string[][]
     // Remember each row's real spreadsheet row number (blank rows dropped
     // below would otherwise shift them) so skipped-row messages match Excel.
@@ -424,7 +469,9 @@ export default function Import() {
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.match(/\.(xlsx|xls)$/i)) return
     const buffer = await file.arrayBuffer()
-    const wb = XLSX.read(buffer, { type: 'array' })
+    // cellNF keeps each cell's number format, so real Excel date cells can
+    // be told apart from plain numbers in loadSheet.
+    const wb = XLSX.read(buffer, { type: 'array', cellNF: true })
     workbookRef.current = wb
     setSheetNames(wb.SheetNames)
     setSelectedSheet(wb.SheetNames[0])
@@ -526,6 +573,34 @@ export default function Import() {
       setProgress(p => ({ ...p, current: p.current + 1 }))
     }
 
+    // Dates on update rows: same as editing them in an item's History tab.
+    const dateUpdates = updateRows.filter(r => r.addedDate || r.soldDate)
+    if (dateUpdates.length > 0) {
+      setProgress(p => ({ ...p, label: 'Updating dates…' }))
+      try {
+        const current = await fetchItemDates()
+        const dateRows: SetDateRow[] = []
+        for (const row of dateUpdates) {
+          const existing = readableIdMap.get(row.readableId!.toLowerCase())
+          if (!existing) continue
+          const cur = current.get(existing.id)
+          const curAdded = cur?.added ? isoToDateInput(cur.added) : null
+          const curSold = cur?.sold ? isoToDateInput(cur.sold) : null
+          const addedRow: SetDateRow | null = row.addedDate && row.addedDate !== curAdded
+            ? { item_id: existing.id, kind: 'added', at: dateInputToIso(row.addedDate) } : null
+          const soldRow: SetDateRow | null = row.soldDate && row.soldDate !== curSold
+            ? { item_id: existing.id, kind: 'sold', at: dateInputToIso(row.soldDate) } : null
+          // Moving both later: sold first, so the added date never passes
+          // the old sold date mid-way (and the reverse when moving earlier).
+          if (addedRow && soldRow && curAdded && row.addedDate! > curAdded) dateRows.push(soldRow, addedRow)
+          else dateRows.push(...[addedRow, soldRow].filter((r): r is NonNullable<typeof r> => !!r))
+        }
+        errors.push(...await setItemDates(dateRows))
+      } catch (err) {
+        errors.push(`Dates: ${err instanceof Error ? err.message : 'failed to update'}`)
+      }
+    }
+
     if (updated > 0) {
       const fieldLabels = [...mappedFields]
         .filter(f => !['readable_id', 'name', 'quantity', 'brand', 'consignee'].includes(f))
@@ -562,6 +637,7 @@ export default function Import() {
       sale_channel: SaleChannel | null; sale_geography: SaleGeography | null
       notes: string | null; brands: Brand[]; consignee: Consignee | null
       quantity: number
+      dates: Omit<InitDatesRow, 'item_id'> | null
     }
 
     const prepared: PreparedRow[] = []
@@ -581,6 +657,16 @@ export default function Import() {
         cost_amount: row.cost, takeback_price: row.takeback, selling_price: row.selling,
         sold_price: row.soldPrice, sale_channel: row.saleChannel, sale_geography: row.saleGeography,
         notes: row.notes, brands, consignee, quantity: row.quantity,
+        // Only back-date when the sheet gave a date; otherwise the database
+        // records today by itself, as before.
+        dates: row.addedDate || row.soldDate
+          ? {
+              added_at: dateInputToIso(row.addedDate ?? todayInput()),
+              status_at: row.status === 'in_stock' ? null
+                : row.status === 'sold' ? dateInputToIso(row.soldDate ?? todayInput())
+                : dateInputToIso(row.addedDate ?? todayInput()),
+            }
+          : null,
       })
     }
 
@@ -606,6 +692,7 @@ export default function Import() {
       notes: string | null; readable_id: string; is_migrated: boolean; batch_id: string | null
     }> = []
     const rowBrands: Brand[][] = []
+    const rowDates: PreparedRow['dates'][] = []
 
     for (const row of prepared) {
       const prefix = [...row.brands.map(b => b.abbreviation), ...(row.consignee ? [row.consignee.abbreviation] : [])].join('-') || 'ITEM'
@@ -626,16 +713,19 @@ export default function Import() {
           is_migrated: true, batch_id: batchId,
         })
         rowBrands.push(row.brands)
+        rowDates.push(row.dates)
       }
     }
 
     const brandLinks: Array<{ item_id: string; brand_id: string; sort_order: number }> = []
+    const initDates: InitDatesRow[] = []
     const BATCH = 50
     let imported = 0
 
     for (let i = 0; i < dbRows.length; i += BATCH) {
       const batch = dbRows.slice(i, i + BATCH)
       const batchBrands = rowBrands.slice(i, i + BATCH)
+      const batchDates = rowDates.slice(i, i + BATCH)
       const { data, error } = await supabase.from('items').insert(batch).select('id')
       if (error) {
         for (const row of batch) errors.push(`"${row.name}": ${error.message}`)
@@ -645,6 +735,8 @@ export default function Import() {
       imported += batch.length
       for (let j = 0; j < batch.length; j++) {
         const itemId = (data[j] as { id: string }).id
+        const d = batchDates[j]
+        if (d) initDates.push({ item_id: itemId, ...d })
         for (let k = 0; k < batchBrands[j].length; k++) {
           brandLinks.push({ item_id: itemId, brand_id: batchBrands[j][k].id, sort_order: k })
         }
@@ -655,6 +747,15 @@ export default function Import() {
     if (brandLinks.length > 0) {
       const { error } = await supabase.from('item_brands').insert(brandLinks)
       if (error) errors.push(`Brand links: ${error.message}`)
+    }
+
+    if (initDates.length > 0) {
+      setProgress(p => ({ ...p, label: 'Setting dates…' }))
+      try {
+        await initItemDates(initDates)
+      } catch (err) {
+        errors.push(`Dates: ${err instanceof Error ? err.message : 'failed to set'} (items were created with today's date)`)
+      }
     }
 
     if (imported > 0) {
@@ -697,6 +798,8 @@ export default function Import() {
     if (updated > 0 || imported > 0) {
       await qc.invalidateQueries({ queryKey: ['items'] })
       await qc.invalidateQueries({ queryKey: ['item_logs'] })
+      // Timelines (and Statistics' sale dates) after any date changes.
+      await qc.invalidateQueries({ queryKey: ['item-status-history'] })
     }
 
     setImportErrors(errors)
@@ -724,9 +827,7 @@ export default function Import() {
   // ─── Derived UI values ────────────────────────────────────────────────────────
 
   const totalActionable = updateRows.length + createRows.length
-  const skippedRowList = parsedRows.filter(r =>
-    !r.readableId || !readableIdMap.has(r.readableId.toLowerCase())
-  ).filter(r => r.errors.length > 0)
+  const skippedRowList = parsedRows.filter(r => r.errors.length > 0)
   const skippedRows = skippedRowList.length
   const multiUnitRows = createRows.filter(r => r.quantity > 1).length
 
@@ -970,6 +1071,8 @@ export default function Import() {
                                 : f === 'status' ? row.status
                                 : f === 'sold_price' ? (row.soldPrice ?? '—')
                                 : f === 'name' ? row.name
+                                : f === 'added_date' ? (row.addedDate ?? '—')
+                                : f === 'sold_date' ? (row.soldDate ?? '—')
                                 : '—'}
                             </td>
                           ))}
@@ -994,6 +1097,7 @@ export default function Import() {
                       <tr className="border-b border-border text-left text-gray-600">
                         <th className="px-3 py-2">Name</th>
                         <th className="px-3 py-2">Qty</th>
+                        <th className="px-3 py-2">Dates</th>
                         <th className="px-3 py-2">Brand(s)</th>
                         <th className="px-3 py-2">Size</th>
                         <th className="px-3 py-2">Season</th>
@@ -1006,6 +1110,11 @@ export default function Import() {
                         <tr key={row.index}>
                           <td className="px-3 py-2 text-white max-w-[200px] truncate" title={row.name}>{row.name}</td>
                           <td className={`px-3 py-2 font-mono ${row.quantity > 1 ? 'text-emerald-400' : 'text-gray-600'}`}>{row.quantity}</td>
+                          <td className="px-3 py-2 text-gray-400 font-mono whitespace-nowrap">
+                            {row.addedDate || row.soldDate
+                              ? `${row.addedDate ?? 'today'}${row.soldDate ? ` → sold ${row.soldDate}` : ''}`
+                              : <span className="text-gray-600">today</span>}
+                          </td>
                           <td className="px-3 py-2 text-gray-400">{row.brandNames.join(', ') || '—'}</td>
                           <td className="px-3 py-2 text-gray-400 font-mono">{row.size ?? '—'}</td>
                           <td className="px-3 py-2 text-gray-400 font-mono">{formatSeason(row.season.year, row.season.period, row.season.custom)}</td>

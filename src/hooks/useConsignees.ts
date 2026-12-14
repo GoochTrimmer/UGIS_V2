@@ -67,7 +67,14 @@ export function useConsigneeMutations() {
       const { error } = await supabase.from('consignees').delete().eq('id', id)
       if (error) throw error
     },
-    onSuccess: invalidate,
+    // Deleting one with a login also deletes the login and its items
+    // (migration 029), so those lists change too.
+    onSuccess: () => {
+      void invalidate()
+      void qc.invalidateQueries({ queryKey: ['consignee_accounts'] })
+      void qc.invalidateQueries({ queryKey: ['items'] })
+      void qc.invalidateQueries({ queryKey: ['consignee_item_counts'] })
+    },
   })
 
   return { create, update, remove }

@@ -10,6 +10,7 @@ import { STATUS_CONFIG } from '../lib/constants'
 import { writeItemLog } from '../lib/itemLog'
 import { getMissingFields, hasPriorityMissing } from '../lib/itemCompleteness'
 import { useProfile } from '../hooks/useProfile'
+import { useConsigneeAccounts } from '../hooks/useConsigneeAccounts'
 import { useItems, useItemMutations } from '../hooks/useItems'
 import { useItemLogs } from '../hooks/useItemLogs'
 import {
@@ -295,8 +296,8 @@ function StoreCreditSection() {
   )
 }
 
-function IncompleteItemRow({ item, onEdit, vendorView }: { item: Item; onEdit: (item: Item) => void; vendorView: boolean }) {
-  const missing = getMissingFields(item, { vendorView })
+function IncompleteItemRow({ item, onEdit, vendorView, vendorConsigneeIds }: { item: Item; onEdit: (item: Item) => void; vendorView: boolean; vendorConsigneeIds?: Set<string> }) {
+  const missing = getMissingFields(item, { vendorView, vendorConsigneeIds })
   const urgent = hasPriorityMissing(missing)
   return (
     <div className="px-4 py-3 border-b border-border last:border-b-0 flex items-center justify-between gap-3">
@@ -432,14 +433,16 @@ function AutoResolvedSection() {
 
 function IncompleteItemsSection({ isConsigneeUser }: { isConsigneeUser: boolean }) {
   const { data: items = [], isLoading } = useItems()
+  const { data: vendorAccounts } = useConsigneeAccounts()
+  const vendorConsigneeIds = useMemo(() => vendorAccounts ? new Set(vendorAccounts.keys()) : undefined, [vendorAccounts])
   const [editing, setEditing] = useState<Item | null>(null)
   const incompleteItems = useMemo(() => {
     return items
-      .map(item => ({ item, missing: getMissingFields(item, { vendorView: isConsigneeUser }) }))
+      .map(item => ({ item, missing: getMissingFields(item, { vendorView: isConsigneeUser, vendorConsigneeIds }) }))
       .filter(({ missing }) => missing.length > 0)
       .sort((a, b) => Number(hasPriorityMissing(b.missing)) - Number(hasPriorityMissing(a.missing)))
       .map(({ item }) => item)
-  }, [items, isConsigneeUser])
+  }, [items, isConsigneeUser, vendorConsigneeIds])
 
   return (
     <div>
@@ -471,7 +474,7 @@ function IncompleteItemsSection({ isConsigneeUser }: { isConsigneeUser: boolean 
           </div>
         ) : (
           <div className="max-h-80 overflow-y-auto">
-            {incompleteItems.map(item => <IncompleteItemRow key={item.id} item={item} onEdit={setEditing} vendorView={isConsigneeUser} />)}
+            {incompleteItems.map(item => <IncompleteItemRow key={item.id} item={item} onEdit={setEditing} vendorView={isConsigneeUser} vendorConsigneeIds={vendorConsigneeIds} />)}
           </div>
         )}
       </div>
