@@ -26,7 +26,11 @@ function fmtFull(n: number): string {
   return new Intl.NumberFormat('en-SG', { style: 'currency', currency: 'SGD', maximumFractionDigits: 2 }).format(n)
 }
 
-function itemCost(item: Item): number {
+// Same rule as the Inventory table's Cost column: a vendor account's figure
+// is its own private source_cost (their Cost, or their Take-back Price for a
+// piece sourced from one of their consignees, see migration 021).
+function itemCost(item: Item, vendorView: boolean): number {
+  if (vendorView) return item.source_cost ?? (item.source_id ? 0 : (item.cost_amount ?? 0))
   if (item.consignee && !item.consignee.is_default_store) return item.takeback_price ?? 0
   return item.cost_amount ?? 0
 }
@@ -214,11 +218,11 @@ export default function Statistics() {
     const sold    = items.filter(i => i.status === 'sold')
 
     const inventoryValue  = inStock.reduce((s, i) => s + (i.selling_price ?? 0), 0)
-    const costBasisStock  = inStock.reduce((s, i) => s + itemCost(i), 0)
+    const costBasisStock  = inStock.reduce((s, i) => s + itemCost(i, isConsigneeUser), 0)
     const margin          = inventoryValue - costBasisStock
 
     const salesRevenue    = sold.reduce((s, i) => s + (i.sold_price ?? i.selling_price ?? 0), 0)
-    const costOfSales     = sold.reduce((s, i) => s + itemCost(i), 0)
+    const costOfSales     = sold.reduce((s, i) => s + itemCost(i, isConsigneeUser), 0)
     const totalFees       = sold.reduce((s, i) => s + (i.card_fee ?? 0), 0)
     const realizedProfit  = salesRevenue - costOfSales - totalFees
 
@@ -234,7 +238,7 @@ export default function Statistics() {
       totalFees,
       realizedProfit,
     }
-  }, [items])
+  }, [items, isConsigneeUser])
 
   // ── Earnings over time ───────────────────────────────────────────────────────
   // Bucketed by each item's most recent transition to 'sold' (from
@@ -255,7 +259,7 @@ export default function Statistics() {
         if (!soldAt) continue
         const d = new Date(soldAt)
         const revenue = item.sold_price ?? item.selling_price ?? 0
-        const cost = itemCost(item)
+        const cost = itemCost(item, isConsigneeUser)
         const fees = item.card_fee ?? 0
 
         const wKey = isoWeekKey(d)
@@ -289,7 +293,7 @@ export default function Statistics() {
       monthly: toRows(monthly, monthLabel, monthLabel),
       yearly: toRows(yearly, yearLabel, yearLabel),
     }
-  }, [items, soldDates])
+  }, [items, soldDates, isConsigneeUser])
 
   const EARNINGS_WINDOW = 12
   const earningsList = earningsPeriod === 'week' ? earnings.weekly : earningsPeriod === 'month' ? earnings.monthly : earnings.yearly
@@ -324,11 +328,11 @@ export default function Statistics() {
       map.set(key, {
         name: key,
         value: prev.value + (item.selling_price ?? 0),
-        cost:  prev.cost  + itemCost(item),
+        cost:  prev.cost  + itemCost(item, isConsigneeUser),
       })
     }
     return [...map.values()].sort((a, b) => b.value - a.value)
-  }, [items])
+  }, [items, isConsigneeUser])
 
   const channelChartData = useMemo(() => {
     const map = new Map<string, { name: string; revenue: number; count: number }>()

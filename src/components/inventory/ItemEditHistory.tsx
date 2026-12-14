@@ -1,5 +1,6 @@
 import { useItemLogsForItem } from '../../hooks/useItemLogs'
 import { useUserLabels } from '../../hooks/useUserLabels'
+import UserBadge from '../ui/UserBadge'
 import { useProfile } from '../../hooks/useProfile'
 import { FIELD_LABELS, fmtVal } from '../../lib/itemLogFormat'
 import Spinner from '../ui/Spinner'
@@ -38,7 +39,7 @@ export default function ItemEditHistory({ itemId }: { itemId: string }) {
         <li key={log.id} className={`text-xs border-l-2 border-border pl-2.5 ${log.reverted ? 'opacity-40 line-through' : ''}`}>
           <span className="text-gray-600">{formatDate(log.changed_at)}</span>
           {isStaff && log.changed_by && (
-            <span className="text-gray-700"> · by {userLabels?.get(log.changed_by) ?? '…'}</span>
+            <span className="ml-1.5"><UserBadge label={userLabels?.get(log.changed_by)} /></span>
           )}
           <div className="space-y-0.5 mt-0.5">
             {changes.map(([field, { from, to }]) => (

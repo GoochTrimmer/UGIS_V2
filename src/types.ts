@@ -50,6 +50,8 @@ export interface ConsigneeSource {
   id: string
   owner_id: string
   name: string
+  contact: string | null
+  notes: string | null
   created_at: string
 }
 

@@ -83,6 +83,8 @@ export function extractSequence(readableId: string): string {
 export function guessColumnMapping(headers: string[]): Record<string, string> {
   const patterns: Array<[string, RegExp]> = [
     ['readable_id',    /^id$|item.?id|readable.?id/i],
+    // Before 'name' so "Item Qty" doesn't get claimed by name's /item/.
+    ['quantity',       /quantity|\bqty\b|^units?$/i],
     ['name',           /name|item|description|title/i],
     ['brand',          /brand/i],
     ['size',           /size/i],
@@ -111,4 +113,18 @@ export function guessColumnMapping(headers: string[]): Record<string, string> {
     }
   }
   return mapping
+}
+
+// The template has a how-to box above its header row (which the user may or
+// may not have deleted), so the header isn't always row 1: it's the first
+// row that maps an Item Name column plus at least two other known columns.
+// A note line or the colour key never reaches that bar. Falls back to the
+// first row for sheets with unusual headers, so they can still be mapped by
+// hand as before.
+export function findHeaderRowIndex(rows: string[][], scanLimit = 30): number {
+  for (let i = 0; i < Math.min(rows.length, scanLimit); i++) {
+    const fields = Object.values(guessColumnMapping(rows[i].map(c => String(c))))
+    if (fields.includes('name') && fields.length >= 3) return i
+  }
+  return 0
 }

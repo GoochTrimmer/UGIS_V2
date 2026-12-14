@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useItems } from '../hooks/useItems'
 import { useOpenDiscrepancies } from '../hooks/useReconciliation'
+import { useProfile } from '../hooks/useProfile'
 import Layout from '../components/layout/Layout'
 import FilterBar from '../components/inventory/FilterBar'
 import InventoryTable from '../components/inventory/InventoryTable'
@@ -33,6 +34,8 @@ export default function Inventory() {
   const [addOpen, setAddOpen] = useState(false)
   const [sort, setSort] = useState<SortState>(null)
   const [bulkMode, setBulkMode] = useState(false)
+  const { profile, loading: profileLoading } = useProfile()
+  const isStaff = !profileLoading && profile.role === 'staff' // restrictive until the role resolves
 
   // Escape exits bulk-edit mode, same as it closes a modal — a familiar
   // "back out of this" gesture, and the button label below advertises it.
@@ -150,7 +153,9 @@ export default function Inventory() {
         <div className="mb-4 flex items-center justify-between gap-3 flex-wrap">
           <FilterBar filters={filters} onChange={setFilters} />
           <div className="flex items-center gap-3 text-xs text-gray-600 shrink-0">
-            {([
+            {/* Shopify listing filters are staff-only: vendors aren't on the
+                Shopify integration, so they only get Incomplete. */}
+            {isStaff && ([
               { value: 'live', label: 'Live', item: { shopify_product_id: 'x', shopify_needs_finishing: false } },
               { value: 'draft', label: 'Draft', item: { shopify_product_id: 'x', shopify_needs_finishing: true } },
               { value: 'unlisted', label: 'Unlisted', item: { shopify_product_id: null, shopify_needs_finishing: false } },

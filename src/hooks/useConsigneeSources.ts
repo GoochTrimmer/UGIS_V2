@@ -22,14 +22,24 @@ export function useConsigneeSourceMutations() {
   const invalidate = () => qc.invalidateQueries({ queryKey: ['consignee_sources'] })
 
   const create = useMutation({
-    mutationFn: async ({ ownerId, name }: { ownerId: string; name: string }): Promise<ConsigneeSource> => {
+    mutationFn: async ({ ownerId, name, contact = null, notes = null }: {
+      ownerId: string; name: string; contact?: string | null; notes?: string | null
+    }): Promise<ConsigneeSource> => {
       const { data, error } = await supabase
         .from('consignee_sources')
-        .insert({ owner_id: ownerId, name: name.trim() })
+        .insert({ owner_id: ownerId, name: name.trim(), contact, notes })
         .select()
         .single()
       if (error) throw error
       return data as ConsigneeSource
+    },
+    onSuccess: invalidate,
+  })
+
+  const update = useMutation({
+    mutationFn: async ({ id, ...patch }: Pick<ConsigneeSource, 'id' | 'name' | 'contact' | 'notes'>): Promise<void> => {
+      const { error } = await supabase.from('consignee_sources').update(patch).eq('id', id)
+      if (error) throw error
     },
     onSuccess: invalidate,
   })
@@ -42,5 +52,5 @@ export function useConsigneeSourceMutations() {
     onSuccess: invalidate,
   })
 
-  return { create, remove }
+  return { create, update, remove }
 }

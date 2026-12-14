@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useItems } from '../hooks/useItems'
-import { useConsignees } from '../hooks/useConsignees'
+import { useConsignees, useConsigneeMutations } from '../hooks/useConsignees'
 import { useConsigneeSources, useConsigneeSourceMutations } from '../hooks/useConsigneeSources'
 import { useProfile } from '../hooks/useProfile'
+import { useAuth } from '../hooks/useAuth'
+import ConsigneeTable from '../components/consignees/ConsigneeTable'
 import Layout from '../components/layout/Layout'
 import Modal from '../components/ui/Modal'
 import SlideOver from '../components/ui/SlideOver'
@@ -20,8 +22,21 @@ const STATUS_ORDER = ['in_stock', 'reserved', 'on_rental', 'out_for_cleaning', '
 interface Row {
   id: string | null
   name: string
+  contact: string | null
+  notes: string | null
   tags: ConsigneeTag[]
   deletable: boolean
+}
+
+// Shared by "+ New Consignee", editing a sub-consignee, and editing the
+// vendor's own row (kind 'self' — name/contact/notes only; abbreviation and
+// tags stay staff-managed, enforced by a trigger in migration 022).
+interface Draft {
+  kind: 'new' | 'source' | 'self'
+  id: string | null
+  name: string
+  contact: string
+  notes: string
 }
 
 // Same layout as the admin Consignees page's detail panel, deliberately —
@@ -85,95 +100,110 @@ export default function VendorSources() {
   const { data: myConsignees = [], isLoading: selfLoading } = useConsignees()
   const self = myConsignees[0]
   const { data: sources = [], isLoading: sourcesLoading } = useConsigneeSources()
-  const { create, remove } = useConsigneeSourceMutations()
+  const { create, update, remove } = useConsigneeSourceMutations()
+  const { update: updateSelf } = useConsigneeMutations()
 
   const [viewing, setViewing] = useState<Row | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [newName, setNewName] = useState('')
-  const [createError, setCreateError] = useState<string | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState<Row | null>(null)
+  const [search, setSearch] = useState('')
+  const { session } = useAuth()
 
   const rows: Row[] = [
-    ...(self ? [{ id: null, name: self.name, tags: self.tags, deletable: false }] : []),
-    ...sources.map(s => ({ id: s.id, name: s.name, tags: [] as ConsigneeTag[], deletable: true })),
+    ...(self ? [{ id: null, name: self.name, contact: self.contact, notes: self.notes, tags: self.tags, deletable: false }] : []),
+    ...sources.map(s => ({ id: s.id, name: s.name, contact: s.contact, notes: s.notes, tags: [] as ConsigneeTag[], deletable: true })),
   ]
+
+  const openDraft = (row: Row | null) => {
+    setSaveError(null)
+    setDraft(row
+      ? { kind: row.id === null ? 'self' : 'source', id: row.id, name: row.name, contact: row.contact ?? '', notes: row.notes ?? '' }
+      : { kind: 'new', id: null, name: '', contact: '', notes: '' })
+  }
 
   const itemsFor = (sourceId: string | null) =>
     allItems.filter(i => (sourceId === null ? !i.source_id : i.source_id === sourceId))
 
-  const handleCreate = async () => {
-    const name = newName.trim()
-    if (!name || !profile.consignee) return
-    setCreateError(null)
+  const handleSave = async () => {
+    if (!draft) return
+    const name = draft.name.trim()
+    if (!name) return
+    const contact = draft.contact.trim() || null
+    const notes = draft.notes.trim() || null
+    setSaveError(null)
+    setSaving(true)
     try {
-      await create.mutateAsync({ ownerId: profile.consignee.id, name })
-      setAdding(false)
-      setNewName('')
+      if (draft.kind === 'new') {
+        if (!profile.consignee) throw new Error('No consignee linked to this account')
+        await create.mutateAsync({ ownerId: profile.consignee.id, name, contact, notes })
+      } else if (draft.kind === 'source') {
+        await update.mutateAsync({ id: draft.id as string, name, contact, notes })
+      } else {
+        if (!self) throw new Error('Your consignee record could not be loaded')
+        await updateSelf.mutateAsync({ id: self.id, name, contact, notes })
+      }
+      // Keep an open detail panel's title in sync with a rename.
+      setViewing(v => (v && v.id === draft.id ? { ...v, name, contact, notes } : v))
+      setDraft(null)
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Failed to create')
+      setSaveError(err instanceof Error ? err.message : 'Failed to save')
+    } finally {
+      setSaving(false)
     }
   }
 
   const isLoading = itemsLoading || sourcesLoading || selfLoading
+
+  // Rows are keyed 'self' (the vendor's own row, always pinned first, like
+  // the store row on the staff page) or a consignee_sources id.
+  const rowFor = (key: string) => rows.find(r => (r.id ?? 'self') === key) ?? null
+  const q = search.trim().toLowerCase()
+  const visibleRows = rows.filter(r => !q || r.name.toLowerCase().includes(q) || (r.id === null && self?.abbreviation.toLowerCase().includes(q)))
 
   return (
     <Layout>
       <div className="px-4 md:px-6 py-5">
         <div className="flex items-center justify-between mb-5">
           <div>
-            <h1 className="text-base font-semibold text-white">Consignees</h1>
-            <p className="text-xs text-gray-600 mt-0.5">
-              Private to your account.
-            </p>
+            <h1 className="text-base font-semibold text-white">Consignee Manager</h1>
+            <p className="text-xs text-gray-600 mt-0.5">{rows.length} consignees · private to your account</p>
           </div>
-          <button className="btn-primary" onClick={() => { setAdding(true); setCreateError(null) }}>+ New Consignee</button>
+          <button className="btn-primary" onClick={() => openDraft(null)}>+ New Consignee</button>
+        </div>
+
+        <div className="mb-4">
+          <input
+            className="input w-64"
+            placeholder="Search consignees…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
         </div>
 
         <div className="card overflow-hidden">
           {isLoading ? (
             <div className="flex justify-center py-16"><Spinner /></div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-gray-600 text-left">
-                  <th className="px-4 py-2.5 font-medium">Name</th>
-                  <th className="px-4 py-2.5 font-medium w-16 text-right">Items</th>
-                  <th className="px-4 py-2.5 font-medium w-24" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {rows.map(row => {
-                  const count = itemsFor(row.id).length
-                  return (
-                    <tr key={row.id ?? 'self'} className="hover:bg-surface-2/50 group cursor-pointer" onClick={() => setViewing(row)}>
-                      <td className="px-4 py-3 text-white">
-                        {row.name}
-                        {row.tags.map(tag => (
-                          <span
-                            key={tag.id}
-                            className={`ml-2 text-xs rounded px-1.5 py-0.5 border ${
-                              tag.is_store ? 'text-amber-400 border-amber-500/40' : 'text-gray-500 border-border'
-                            }`}
-                          >
-                            {tag.name}
-                          </span>
-                        ))}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className={`text-xs font-mono ${count > 0 ? 'text-gray-300' : 'text-gray-700'}`}>{count}</span>
-                      </td>
-                      <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
-                        {row.deletable && (
-                          <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button className="btn-ghost py-0.5 px-2 text-xs text-red-400" onClick={() => setDeleting(row)}>Del</button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <ConsigneeTable
+              rows={visibleRows.map(r => ({
+                key: r.id ?? 'self',
+                name: r.name,
+                // Only the vendor's own row has one; private sub-consignees
+                // are never part of item IDs (see migration 021).
+                abbreviation: r.id === null ? (self?.abbreviation ?? null) : null,
+                contact: r.contact,
+                notes: r.notes,
+                tags: r.tags,
+                email: r.id === null ? (session?.user?.email ?? null) : null,
+                count: itemsFor(r.id).length,
+                deletable: r.deletable,
+              }))}
+              onView={key => setViewing(rowFor(key))}
+              onEdit={key => openDraft(rowFor(key))}
+              onDelete={key => setDeleting(rowFor(key))}
+            />
           )}
         </div>
       </div>
@@ -182,32 +212,104 @@ export default function VendorSources() {
         open={!!viewing}
         onClose={() => setViewing(null)}
         title={viewing?.name ?? ''}
-        subtitle={viewing ? `${itemsFor(viewing.id).length} items` : ''}
+        subtitle={viewing
+          ? `${viewing.id === null && self ? `${self.abbreviation} · ` : ''}${itemsFor(viewing.id).length} items`
+          : ''}
       >
-        {viewing && <SourcePanel items={itemsFor(viewing.id)} />}
+        {viewing && (
+          <div className="flex flex-col h-full">
+            {viewing.id === null && session?.user?.email && (
+              <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+                <span className="text-xs text-gray-600">Login</span>
+                <span className="text-xs text-gray-300 font-mono">{session.user.email}</span>
+              </div>
+            )}
+            {/* Same meta block as the staff Consignee Manager's panel. */}
+            <div className="px-5 py-4 border-b border-border space-y-1.5">
+              {viewing.tags.length > 0 && (
+                <div className="flex gap-2 text-xs flex-wrap">
+                  {viewing.tags.map(tag => (
+                    <span
+                      key={tag.id}
+                      className={`rounded px-1.5 py-0.5 border ${tag.is_store ? 'text-amber-400 border-amber-500/40' : 'text-gray-400 border-border'}`}
+                    >
+                      {tag.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {viewing.contact && (
+                <div className="flex gap-2 text-xs">
+                  <span className="text-gray-600 w-16 shrink-0">Contact</span>
+                  <span className="text-gray-300">{viewing.contact}</span>
+                </div>
+              )}
+              {viewing.notes && (
+                <div className="flex gap-2 text-xs">
+                  <span className="text-gray-600 w-16 shrink-0">Notes</span>
+                  <span className="text-gray-400">{viewing.notes}</span>
+                </div>
+              )}
+              {!viewing.contact && !viewing.notes && (
+                <p className="text-xs text-gray-700">No contact info recorded.</p>
+              )}
+            </div>
+            <SourcePanel items={itemsFor(viewing.id)} />
+          </div>
+        )}
       </SlideOver>
 
-      <Modal open={adding} onClose={() => setAdding(false)} title="New Consignee">
-        <div className="space-y-4">
-          <div>
-            <label className="label">Name *</label>
-            <input
-              className="input"
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              placeholder="Who do you source items from?"
-              autoFocus
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleCreate() } }}
-            />
-          </div>
-          {createError && <p className="text-xs text-red-400">{createError}</p>}
-          <div className="flex gap-2 justify-end pt-2">
-            <button type="button" className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button>
-            <button type="button" className="btn-primary" disabled={!newName.trim() || create.isPending} onClick={() => void handleCreate()}>
-              {create.isPending ? 'Saving…' : 'Create'}
-            </button>
-          </div>
-        </div>
+      <Modal
+        open={!!draft}
+        onClose={() => setDraft(null)}
+        title={draft?.kind === 'new' ? 'New Consignee' : draft?.kind === 'self' ? 'Your Details' : 'Edit Consignee'}
+      >
+        {draft && (
+          <form className="space-y-4" onSubmit={e => { e.preventDefault(); void handleSave() }}>
+            <div>
+              <label className="label">Name *</label>
+              <input
+                className="input"
+                value={draft.name}
+                onChange={e => setDraft({ ...draft, name: e.target.value })}
+                placeholder={draft.kind === 'self' ? 'Your business name' : 'Who do you source items from?'}
+                autoFocus
+              />
+            </div>
+            {draft.kind === 'self' && self && (
+              <div>
+                <label className="label">Abbreviation</label>
+                <p className="text-sm font-mono text-gray-400">{self.abbreviation}</p>
+                <p className="text-xs text-gray-600 mt-0.5">Used in your item IDs. Ask Upstairs Garments if it needs changing.</p>
+              </div>
+            )}
+            <div>
+              <label className="label">Contact</label>
+              <input
+                className="input"
+                value={draft.contact}
+                onChange={e => setDraft({ ...draft, contact: e.target.value })}
+                placeholder="Phone, email, Instagram…"
+              />
+            </div>
+            <div>
+              <label className="label">Notes</label>
+              <textarea
+                className="input min-h-[72px]"
+                value={draft.notes}
+                onChange={e => setDraft({ ...draft, notes: e.target.value })}
+                placeholder="Terms, preferences…"
+              />
+            </div>
+            {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+            <div className="flex gap-2 justify-end pt-2">
+              <button type="button" className="btn-ghost" onClick={() => setDraft(null)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={!draft.name.trim() || saving}>
+                {saving ? 'Saving…' : draft.kind === 'new' ? 'Create' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <Confirm

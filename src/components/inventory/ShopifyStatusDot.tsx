@@ -1,3 +1,4 @@
+import { useProfile } from '../../hooks/useProfile'
 import type { Item } from '../../types'
 
 type ShopifyLinkInfo = Pick<Item, 'shopify_product_id' | 'shopify_needs_finishing'>
@@ -8,6 +9,11 @@ type ShopifyLinkInfo = Pick<Item, 'shopify_product_id' | 'shopify_needs_finishin
 // Closing that gap for real is the discrepancy-reconciliation job, still a
 // deferred phase.
 export default function ShopifyStatusDot({ item, pending }: { item: ShopifyLinkInfo; pending?: boolean }) {
+  // Vendor accounts aren't on the Shopify integration, so the listing dot
+  // means nothing to them. Hidden while the role is still resolving too.
+  const { profile, loading } = useProfile()
+  if (loading || profile.role !== 'staff') return null
+
   if (pending) {
     return (
       <span

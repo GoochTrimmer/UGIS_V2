@@ -64,8 +64,13 @@ function priceOf(item: Item): number {
   return (item.status === 'sold' && item.sold_price != null ? item.sold_price : item.selling_price) ?? 0
 }
 
-function costOf(item: Item): number {
-  return (item.consignee && !item.consignee.is_default_store ? item.takeback_price : item.cost_amount) ?? 0
+// The Cost column's figure. Staff: take-back price for consigned items,
+// cost for the store's own. A vendor account: their own private source_cost
+// (their Cost, or their Take-back Price for a piece sourced from one of their
+// consignees, see migration 021). Same rule as itemCompleteness.
+function costValue(item: Item, vendorView: boolean): number | null {
+  if (vendorView) return item.source_cost ?? (item.source_id ? null : item.cost_amount)
+  return item.consignee && !item.consignee.is_default_store ? item.takeback_price : item.cost_amount
 }
 
 // Value shared by every member of a group, or null if it isn't uniform
@@ -141,6 +146,7 @@ function groupRows(items: Item[]): Row[] {
 export default function InventoryTable({ items, sort, onSortChange, bulkMode, missingListingIds, batchCounts }: InventoryTableProps) {
   const { profile } = useProfile()
   const isConsigneeUser = profile.role === 'consignee'
+  const completeness = { vendorView: isConsigneeUser }
   // Empty for staff (RLS grants them no access at all) — only ever
   // populated for a consignee viewing their own private source list.
   const { data: sources = [] } = useConsigneeSources()
@@ -190,17 +196,17 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
         let score = 0
         if (shopifyStatuses.length > 0 && shopifyStatuses.includes(shopifyStatusOf(item))) score += 2
         if (incomplete) {
-          const missing = getMissingFields(item)
+          const missing = getMissingFields(item, completeness)
           if (missing.length > 0) score += hasPriorityMissing(missing) ? 2 : 1
         }
         return score
       }
       return [...items].sort((a, b) => scoreOf(b) - scoreOf(a))
     }
-    const valueOf = sort.field === 'price' ? priceOf : costOf
+    const valueOf = sort.field === 'price' ? priceOf : (i: Item) => costValue(i, isConsigneeUser) ?? 0
     const factor = sort.dir === 'asc' ? 1 : -1
     return [...items].sort((a, b) => factor * (valueOf(a) - valueOf(b)))
-  }, [items, sort])
+  }, [items, sort, isConsigneeUser])
 
   // Bulk mode skips grouping entirely — selection targets individual
   // rows, and "select a collapsed group" isn't a thing it supports (yet).
@@ -308,8 +314,8 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
           ) : (
             <ShopifyStatusDot item={item} pending={pendingShopifyLinkIds.has(item.id)} />
           )}
-          {isIncomplete(item) && (() => {
-            const missing = getMissingFields(item)
+          {isIncomplete(item, completeness) && (() => {
+            const missing = getMissingFields(item, completeness)
             return (
               <span className={hasPriorityMissing(missing) ? 'text-red-500' : 'text-amber-400'} title={`Missing: ${missing.map(f => f.label).join(', ')}`}>⚠</span>
             )
@@ -345,9 +351,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
       </td>
       <td className="px-4 py-3 text-xs text-gray-400">{isConsigneeUser ? sourceLabel(item) : (item.consignee?.name ?? 'N/A')}</td>
       <td className="px-4 py-3 text-xs text-gray-500 text-right">
-        {item.consignee && !item.consignee.is_default_store
-          ? fmt(item.takeback_price)
-          : fmt(item.cost_amount)}
+        {fmt(costValue(item, isConsigneeUser))}
       </td>
       <td className="px-4 py-3 text-xs text-right">
         {item.status === 'sold' && item.sold_price != null ? (
@@ -383,9 +387,7 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
     const statusCounts = new Map<ItemStatus, number>()
     for (const m of members) statusCounts.set(m.status, (statusCounts.get(m.status) ?? 0) + 1)
     const uniformSelling = uniformValue(members, m => m.selling_price)
-    const uniformCost = uniformValue(members, m =>
-      m.consignee && !m.consignee.is_default_store ? m.takeback_price : m.cost_amount,
-    )
+    const uniformCost = uniformValue(members, m => costValue(m, isConsigneeUser))
 
     return (
       <>
@@ -483,8 +485,8 @@ export default function InventoryTable({ items, sort, onSortChange, bulkMode, mi
             ) : (
               <ShopifyStatusDot item={item} pending={pendingShopifyLinkIds.has(item.id)} />
             )}
-            {isIncomplete(item) && (() => {
-              const missing = getMissingFields(item)
+            {isIncomplete(item, completeness) && (() => {
+              const missing = getMissingFields(item, completeness)
               return (
                 <span className={hasPriorityMissing(missing) ? 'text-red-500' : 'text-amber-400'} title={`Missing: ${missing.map(f => f.label).join(', ')}`}>⚠</span>
               )

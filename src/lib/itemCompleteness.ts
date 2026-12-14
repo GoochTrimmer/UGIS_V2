@@ -27,7 +27,18 @@ type CompletenessItem = Pick<Item,
   | 'sale_geography'
   | 'payment_type'
   | 'card_fee'
+  | 'source_id'
+  | 'source_cost'
 >
+
+export interface CompletenessOptions {
+  // A vendor account looking at its own items. Their price lives in the
+  // private source_cost field (see migration 021 / ItemForm): it is their
+  // Cost for their own stock, or their Take-back Price for a piece sourced
+  // from one of their own consignees. The shared cost_amount/takeback_price
+  // columns are Upstairs Garments' side and aren't filled in by them.
+  vendorView?: boolean
+}
 
 // Every non-Shopify field an item can carry — Shopify listing state (live /
 // draft / unlisted) is deliberately excluded, since that's already surfaced
@@ -36,7 +47,7 @@ type CompletenessItem = Pick<Item,
 // elsewhere in the app (e.g. Cost vs. Take-back Price already depend on
 // consignment; season year/custom only apply to certain season periods;
 // sale details only apply once an item is actually sold).
-export function getMissingFields(item: CompletenessItem): MissingField[] {
+export function getMissingFields(item: CompletenessItem, opts: CompletenessOptions = {}): MissingField[] {
   const missing: MissingField[] = []
 
   if (!item.size) missing.push({ key: 'size', label: 'Size' })
@@ -53,7 +64,17 @@ export function getMissingFields(item: CompletenessItem): MissingField[] {
   if (item.consignee_id == null) missing.push({ key: 'consignee', label: 'Consignee' })
 
   const isConsigned = !!item.consignee && !item.consignee.is_default_store
-  if (isConsigned) {
+  if (opts.vendorView) {
+    // Every vendor item has the vendor as its consignee, so "consigned"
+    // above is always true for them; what matters is their own toggle.
+    const sourced = !!item.source_id
+    const value = item.source_cost ?? (sourced ? null : item.cost_amount) // older self-owned items may only have cost_amount
+    if (value == null) {
+      missing.push(sourced
+        ? { key: 'source_cost', label: 'Take-back Price', priority: true }
+        : { key: 'source_cost', label: 'Cost', priority: true })
+    }
+  } else if (isConsigned) {
     if (item.takeback_price == null) missing.push({ key: 'takeback_price', label: 'Take-back Price', priority: true })
   } else if (item.cost_amount == null) {
     missing.push({ key: 'cost_amount', label: 'Cost', priority: true })
@@ -75,8 +96,8 @@ export function getMissingFields(item: CompletenessItem): MissingField[] {
   return missing
 }
 
-export function isIncomplete(item: CompletenessItem): boolean {
-  return getMissingFields(item).length > 0
+export function isIncomplete(item: CompletenessItem, opts: CompletenessOptions = {}): boolean {
+  return getMissingFields(item, opts).length > 0
 }
 
 export function hasPriorityMissing(missing: MissingField[]): boolean {

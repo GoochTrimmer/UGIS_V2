@@ -5,6 +5,7 @@ import { useItems } from '../hooks/useItems'
 import Layout from '../components/layout/Layout'
 import Modal from '../components/ui/Modal'
 import SlideOver from '../components/ui/SlideOver'
+import ConsigneeTable from '../components/consignees/ConsigneeTable'
 import ConsigneeForm from '../components/consignees/ConsigneeForm'
 import Confirm from '../components/ui/Confirm'
 import Spinner from '../components/ui/Spinner'
@@ -72,7 +73,7 @@ function ConsigneeAccountSection({ consignee }: { consignee: Consignee }) {
 
       {revealed && (
         <div className="text-xs bg-surface-2 border border-border rounded px-2.5 py-2 space-y-1">
-          <p className="text-gray-500">Share this password with the consignee. It won't be shown again:</p>
+          <p className="text-gray-500">Share this temporary password with the consignee. They'll be asked to set their own when they first sign in. It won't be shown again:</p>
           <p className="font-mono text-white select-all">{revealed}</p>
         </div>
       )}
@@ -112,7 +113,7 @@ function ConsigneeAccountSection({ consignee }: { consignee: Consignee }) {
           <div className="flex gap-2 justify-end">
             <button className="btn-ghost py-1 px-2 text-xs" onClick={() => setMode('idle')}>Cancel</button>
             <button className="btn-primary py-1 px-2 text-xs" disabled={!password || resetPassword.isPending} onClick={() => void submitReset()}>
-              {resetPassword.isPending ? 'Saving…' : 'Set password'}
+              {resetPassword.isPending ? 'Saving…' : 'Set temporary password'}
             </button>
           </div>
         </div>
@@ -232,11 +233,18 @@ export default function Consignees() {
   const [deleting, setDeleting] = useState<Consignee | null>(null)
   const [search, setSearch] = useState('')
 
-  const filtered = consignees.filter(c =>
-    !search ||
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    c.abbreviation.toLowerCase().includes(search.toLowerCase())
-  )
+  const { data: accounts } = useConsigneeAccounts()
+
+  // The store (Upstairs Garments itself) is pinned to the top; everyone
+  // else stays alphabetical, as fetched.
+  const filtered = consignees
+    .filter(c =>
+      !search ||
+      c.name.toLowerCase().includes(search.toLowerCase()) ||
+      c.abbreviation.toLowerCase().includes(search.toLowerCase())
+    )
+    .sort((a, b) => Number(b.is_default_store) - Number(a.is_default_store))
+  const byId = (id: string) => consignees.find(c => c.id === id) ?? null
 
   return (
     <Layout>
@@ -262,59 +270,22 @@ export default function Consignees() {
           {isLoading ? (
             <div className="flex justify-center py-16"><Spinner /></div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-gray-600 text-left">
-                  <th className="px-4 py-2.5 font-medium">Name</th>
-                  <th className="px-4 py-2.5 font-medium w-20">Abbr.</th>
-                  <th className="px-4 py-2.5 font-medium">Contact</th>
-                  <th className="px-4 py-2.5 font-medium">Notes</th>
-                  <th className="px-4 py-2.5 font-medium w-16 text-right">Items</th>
-                  <th className="px-4 py-2.5 font-medium w-24" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filtered.map(c => {
-                  const count = itemCounts.get(c.id) ?? 0
-                  return (
-                    <tr
-                      key={c.id}
-                      className="hover:bg-surface-2/50 group cursor-pointer"
-                      onClick={() => setViewing(c)}
-                    >
-                      <td className="px-4 py-3 text-white">
-                        {c.name}
-                        {c.tags.map(tag => (
-                          <span
-                            key={tag.id}
-                            className={`ml-2 text-xs rounded px-1.5 py-0.5 border ${
-                              tag.is_store ? 'text-amber-400 border-amber-500/40' : 'text-gray-500 border-border'
-                            }`}
-                          >
-                            {tag.name}
-                          </span>
-                        ))}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-gray-400">{c.abbreviation}</td>
-                      <td className="px-4 py-3 text-xs text-gray-400">{c.contact ?? '—'}</td>
-                      <td className="px-4 py-3 text-xs text-gray-500">{c.notes ?? '—'}</td>
-                      <td className="px-4 py-3 text-right">
-                        <span className={`text-xs font-mono ${count > 0 ? 'text-gray-300' : 'text-gray-700'}`}>{count}</span>
-                      </td>
-                      <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
-                        <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button className="btn-ghost py-0.5 px-2 text-xs" onClick={() => setEditing(c)}>Edit</button>
-                          <button className="btn-ghost py-0.5 px-2 text-xs text-red-400" onClick={() => setDeleting(c)}>Del</button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-                {filtered.length === 0 && (
-                  <tr><td colSpan={6} className="text-center py-12 text-gray-600 text-sm">No consignees found</td></tr>
-                )}
-              </tbody>
-            </table>
+            <ConsigneeTable
+              rows={filtered.map(c => ({
+                key: c.id,
+                name: c.name,
+                abbreviation: c.abbreviation,
+                contact: c.contact,
+                notes: c.notes,
+                tags: c.tags,
+                email: accounts?.get(c.id)?.email ?? null,
+                count: itemCounts.get(c.id) ?? 0,
+                deletable: true,
+              }))}
+              onView={id => setViewing(byId(id))}
+              onEdit={id => setEditing(byId(id))}
+              onDelete={id => setDeleting(byId(id))}
+            />
           )}
         </div>
       </div>

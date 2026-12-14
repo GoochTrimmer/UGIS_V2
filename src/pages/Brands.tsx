@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useBrands, useBrandMutations } from '../hooks/useBrands'
 import { useProfile } from '../hooks/useProfile'
 import { usePendingBrandRequests, useBrandRequestMutations } from '../hooks/useBrandRequests'
@@ -18,11 +18,20 @@ export default function Brands() {
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Brand | null>(null)
   const [search, setSearch] = useState('')
-  const [reviewOnly, setReviewOnly] = useState(false)
+  const [reviewToggle, setReviewToggle] = useState(false)
   const { data: requests = [] } = usePendingBrandRequests()
   const { setStatus: setRequestStatus } = useBrandRequestMutations()
   const [fulfilling, setFulfilling] = useState<BrandRequest | null>(null)
   const pendingCount = brands.filter(b => b.pending_review).length
+  // The toggle button hides once nothing is pending (e.g. right after
+  // approving the last one), so the filter must switch itself off too —
+  // otherwise the list is left empty with no button to get out of it.
+  const reviewOnly = reviewToggle && pendingCount > 0
+  // ...and stays off, so a brand that comes in later doesn't silently drop
+  // the page back into the filtered view.
+  useEffect(() => {
+    if (pendingCount === 0 && reviewToggle) setReviewToggle(false)
+  }, [pendingCount, reviewToggle])
 
   const topBrands = brands.filter(b => !b.parent_id)
   const getChildren = (parentId: string) => brands.filter(b => b.parent_id === parentId)
@@ -145,7 +154,7 @@ export default function Brands() {
               className={`text-xs rounded px-2.5 py-1.5 border transition-colors ${
                 reviewOnly ? 'border-amber-500/40 bg-amber-500/15 text-amber-400' : 'border-border text-gray-500 hover:text-gray-300'
               }`}
-              onClick={() => setReviewOnly(r => !r)}
+              onClick={() => setReviewToggle(!reviewOnly)}
             >
               New from consignees ({pendingCount})
             </button>

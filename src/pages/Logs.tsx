@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useItemLogs } from '../hooks/useItemLogs'
 import { useItemMutations } from '../hooks/useItems'
 import { useUserLabels } from '../hooks/useUserLabels'
+import UserBadge from '../components/ui/UserBadge'
 import { useProfile } from '../hooks/useProfile'
 import { supabase } from '../lib/supabase'
 import Layout from '../components/layout/Layout'
@@ -149,8 +150,8 @@ export default function Logs() {
                               no user session behind it (webhooks,
                               reconciliation, service-role actions) */}
                           {isStaff && log.changed_by && (
-                            <span className="text-xs text-gray-700 shrink-0">
-                              by {userLabels?.get(log.changed_by) ?? '…'}
+                            <span className="shrink-0">
+                              <UserBadge label={userLabels?.get(log.changed_by)} />
                             </span>
                           )}
 

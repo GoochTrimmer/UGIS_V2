@@ -10,11 +10,12 @@ import { useAuth } from '../hooks/useAuth'
 import { useProfile } from '../hooks/useProfile'
 import { usePendingBrandRequests, createBrandRequests } from '../hooks/useBrandRequests'
 import { supabase } from '../lib/supabase'
-import { generateAbbreviation, parseSeason, normalizeStatus, guessColumnMapping } from '../lib/importUtils'
+import { generateAbbreviation, parseSeason, normalizeStatus, guessColumnMapping, findHeaderRowIndex } from '../lib/importUtils'
 import { findMatchingBrand, normalizeBrandKey, suggestBrand } from '../lib/brandMatch'
 import { formatSeason } from '../lib/idGenerator'
 import { SALE_CHANNEL_CONFIG, SALE_GEOGRAPHY_CONFIG } from '../lib/constants'
 import { writeItemLog } from '../lib/itemLog'
+import { isExampleId, type SheetRow } from '../lib/importTemplate'
 import type { Brand, Consignee, ItemStatus, SaleChannel, SaleGeography } from '../types'
 
 // ─── Normalizers ──────────────────────────────────────────────────────────────
@@ -37,88 +38,16 @@ function normalizeSaleGeography(raw: string): SaleGeography | null {
   return null
 }
 
-// ─── Shared column definitions ────────────────────────────────────────────────
-// Single source of truth used by both export and template download.
+// ─── Export / Template ────────────────────────────────────────────────────────
+// Column layout, examples and notes live in src/lib/importTemplate.ts so the
+// in-app template, the export and the generator script can't drift apart.
 
-const SHEET_COLUMNS = [
-  { header: 'ID',              wch: 16 },
-  { header: 'Item Name',       wch: 48 },
-  { header: 'Brand',           wch: 28 },
-  { header: 'Size',            wch: 8  },
-  { header: 'Season',          wch: 10 },
-  { header: 'Status',          wch: 14 },
-  { header: 'Consignee',       wch: 20 },
-  { header: 'Cost',            wch: 10 },
-  { header: 'Take-back Price', wch: 14 },
-  { header: 'Listed Price',    wch: 12 },
-  { header: 'Sold Price',      wch: 12 },
-  { header: 'Sale Channel',    wch: 14 },
-  { header: 'Sale Geography',  wch: 14 },
-  { header: 'Notes',           wch: 36 },
-]
-
-function buildReferenceSheet(): XLSX.WorkSheet {
-  const ref: (string | number)[][] = [
-    ['SEASON CODES'],
-    ['Code', 'Meaning'],
-    ['SS23', 'Spring / Summer 2023'],
-    ['AW22', 'Autumn / Winter 2022'],
-    ['R23',  'Resort 2023'],
-    ['PF21', 'Pre-Fall 2021'],
-    ['NA',   'No known season'],
-    ['',     '(leave blank = no season)'],
-    [],
-    ['STATUS VALUES'],
-    ['Value', 'Meaning'],
-    ['in_stock',         'Default: item is available'],
-    ['sold',             'Item has been sold'],
-    ['reserved',         'Held for a buyer'],
-    ['returned',         'Returned to the consignee'],
-    ['on_rental',        'Out on loan / rental'],
-    ['out_for_cleaning', 'At the cleaner'],
-    ['archived',         'No longer active'],
-    [],
-    ['SALE CHANNEL'],
-    ['Value', 'Meaning'],
-    ['in_store',  'Sold in-store / walk-in'],
-    ['website',   'Sold via your website'],
-    ['grailed',   'Sold on Grailed'],
-    ['carousell', 'Sold on Carousell'],
-    ['instagram', 'Sold via Instagram DM'],
-    ['other',     'Any other channel'],
-    [],
-    ['SALE GEOGRAPHY'],
-    ['Value', 'Meaning'],
-    ['local',    'Buyer is in Singapore'],
-    ['overseas', 'Buyer is outside Singapore'],
-    [],
-    ['GENERAL NOTES'],
-    ['Field', 'Format / Notes'],
-    ['Cost / Prices',  'Numbers only, no $ symbol (e.g. 120 not $120)'],
-    ['ID',             'Leave blank for new items; paste an existing ID to update that item'],
-    ['Brand',          'Separate multiple brands with a comma (e.g. Undercover, Nike)'],
-    ['Status / Channel / Geography', 'Use the raw values above (e.g. in_stock). Human-readable labels (e.g. In Stock) are also accepted.'],
-  ]
-  const ws = XLSX.utils.aoa_to_sheet(ref)
-  ws['!cols'] = [{ wch: 28 }, { wch: 48 }]
-  return ws
-}
-
-function makeWorkbook(rows: Record<string, unknown>[]): XLSX.WorkBook {
-  const ws = XLSX.utils.json_to_sheet(rows, { header: SHEET_COLUMNS.map(c => c.header) })
-  ws['!cols'] = SHEET_COLUMNS.map(c => ({ wch: c.wch }))
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Items')
-  XLSX.utils.book_append_sheet(wb, buildReferenceSheet(), 'Reference')
-  return wb
-}
-
-// ─── Export ───────────────────────────────────────────────────────────────────
-
-function exportToExcel(items: ReturnType<typeof useItems>['data']) {
-  const rows = (items ?? []).map(item => ({
+async function exportToExcel(items: ReturnType<typeof useItems>['data']) {
+  const rows: SheetRow[] = (items ?? []).map(item => ({
     'ID':              item.readable_id,
-    'Item Name':       item.name,
+    'Item Name *':     item.name,
+    // Each exported row is already one unit; quantity only applies to new rows.
+    'Quantity':        '',
     'Brand':           item.brands.map(b => b.name).join(', '),
     'Size':            item.size ?? '',
     'Season':          formatSeason(item.season_year, item.season_period, item.season_custom),
@@ -132,16 +61,13 @@ function exportToExcel(items: ReturnType<typeof useItems>['data']) {
     'Sale Geography':  item.sale_geography ?? '',
     'Notes':           item.notes ?? '',
   }))
-  XLSX.writeFile(makeWorkbook(rows), `UGIS Export ${new Date().toISOString().split('T')[0]}.xlsx`)
+  const { buildDataWorkbook, saveWorkbook } = await import('../lib/importWorkbook')
+  saveWorkbook(buildDataWorkbook(rows), `UGIS Export ${new Date().toISOString().split('T')[0]}.xlsx`)
 }
 
-function downloadTemplate() {
-  const wb = XLSX.utils.book_new()
-  const itemsWs = XLSX.utils.aoa_to_sheet([SHEET_COLUMNS.map(c => c.header)])
-  itemsWs['!cols'] = SHEET_COLUMNS.map(c => ({ wch: c.wch }))
-  XLSX.utils.book_append_sheet(wb, itemsWs, 'Items')
-  XLSX.utils.book_append_sheet(wb, buildReferenceSheet(), 'Reference')
-  XLSX.writeFile(wb, 'UGIS Import Template.xlsx')
+async function downloadTemplate() {
+  const { buildTemplateWorkbook, saveWorkbook } = await import('../lib/importWorkbook')
+  saveWorkbook(buildTemplateWorkbook(), 'UGIS Import Template.xlsx')
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -150,6 +76,7 @@ const UGIS_FIELDS = [
   { value: '',              label: '— skip —' },
   { value: 'readable_id',  label: 'Item ID (for updates)' },
   { value: 'name',         label: 'Item Name' },
+  { value: 'quantity',     label: 'Quantity (new items)' },
   { value: 'brand',        label: 'Brand(s)' },
   { value: 'size',         label: 'Size' },
   { value: 'season',       label: 'Season' },
@@ -166,8 +93,10 @@ const UGIS_FIELDS = [
 
 interface ParsedRow {
   index: number
+  sheetRow: number
   readableId: string | null
   name: string
+  quantity: number
   brandNames: string[]
   size: string | null
   season: ReturnType<typeof parseSeason>
@@ -185,13 +114,16 @@ interface ParsedRow {
 
 type Step = 'upload' | 'map' | 'importing' | 'done'
 
+const MAX_IMPORT_QUANTITY = 500
+
 // ─── parseRows ────────────────────────────────────────────────────────────────
 
 function parseRows(
   dataRows: string[][],
   headers: string[],
   mapping: Record<string, string>,
-): ParsedRow[] {
+  sheetRows: number[],
+): { rows: ParsedRow[]; exampleCount: number } {
   const fieldToColIdx: Record<string, number> = {}
   for (const [header, field] of Object.entries(mapping)) {
     if (field) {
@@ -203,8 +135,20 @@ function parseRows(
   const get = (row: string[], field: string) =>
     (row[fieldToColIdx[field] ?? -1] ?? '').trim()
 
-  return dataRows
-    .map((row, i) => {
+  // Template example rows (ID = EXAMPLE) are never imported — checked in the
+  // mapped ID column and in any column literally headed "ID", so unmapping
+  // the ID column can't accidentally let the examples through.
+  const idCols = new Set([fieldToColIdx['readable_id'], headers.findIndex(h => String(h).trim().toUpperCase() === 'ID')]
+    .filter((c): c is number => c !== undefined && c >= 0))
+  const isExampleRow = (row: string[]) => [...idCols].some(c => isExampleId(row[c]))
+
+  const exampleCount = dataRows.filter(isExampleRow).length
+
+  const rows = dataRows
+    // Keep each row's original position so "Row N" messages match the sheet.
+    .map((row, i) => ({ row, i }))
+    .filter(({ row }) => !isExampleRow(row))
+    .map(({ row, i }) => {
       const readableId = get(row, 'readable_id') || null
       const name = get(row, 'name')
       const errors: string[] = []
@@ -222,10 +166,25 @@ function parseRows(
         return n !== null && !isNaN(n) ? n : null
       }
 
+      // Blank = 1. Anything else must be a whole number in range; a bad value
+      // blocks the row rather than guessing (only matters for new items).
+      const qtyRaw = get(row, 'quantity')
+      let quantity = 1
+      if (qtyRaw) {
+        const n = Number(qtyRaw.replace(/,/g, ''))
+        if (!Number.isInteger(n) || n < 1 || n > MAX_IMPORT_QUANTITY) {
+          if (!readableId) errors.push(`Quantity "${qtyRaw}" must be a whole number from 1 to ${MAX_IMPORT_QUANTITY}`)
+        } else {
+          quantity = n
+        }
+      }
+
       return {
         index: i,
+        sheetRow: sheetRows[i] ?? i + 2,
         readableId,
         name,
+        quantity,
         brandNames,
         size: get(row, 'size').toUpperCase() || null,
         season: parseSeason(get(row, 'season')),
@@ -242,6 +201,8 @@ function parseRows(
       }
     })
     .filter(r => r.name || r.brandNames.length > 0 || r.readableId)
+
+  return { rows, exampleCount }
 }
 
 // Sentinel values for a flagged (possible-typo) brand's dropdown, alongside
@@ -264,6 +225,7 @@ export default function Import() {
   const [sheetNames, setSheetNames] = useState<string[]>([])
   const [selectedSheet, setSelectedSheet] = useState('')
   const [rawRows, setRawRows] = useState<string[][]>([])
+  const [sheetRowNumbers, setSheetRowNumbers] = useState<number[]>([])
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const [brandAbbrs, setBrandAbbrs] = useState<Record<string, string>>({})
   // normalized sheet brand name -> chosen existing brand id, BRAND_SKIP or BRAND_CREATE
@@ -285,10 +247,10 @@ export default function Import() {
   const headers = rawRows[0] ?? []
   const dataRows = rawRows.slice(1)
 
-  const parsedRows = useMemo(
-    () => parseRows(dataRows, headers, mapping),
+  const { rows: parsedRows, exampleCount } = useMemo(
+    () => parseRows(dataRows, headers, mapping, sheetRowNumbers.slice(1)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rawRows, mapping],
+    [rawRows, mapping, sheetRowNumbers],
   )
 
   // Lookup for existing items by readable_id
@@ -309,6 +271,12 @@ export default function Import() {
       .filter(r => !r.readableId || !readableIdMap.has(r.readableId.toLowerCase()))
       .filter(r => r.errors.length === 0),
     [parsedRows, readableIdMap],
+  )
+
+  // Physical units to create — a row with Quantity 6 becomes 6 items.
+  const createUnitCount = useMemo(
+    () => createRows.reduce((sum, r) => sum + r.quantity, 0),
+    [createRows],
   )
 
   const existingConsigneeNameSet = useMemo(
@@ -427,11 +395,21 @@ export default function Import() {
 
   const loadSheet = useCallback((wb: XLSX.WorkBook, sheetName: string) => {
     const ws = wb.Sheets[sheetName]
-    const data = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as string[][]
-    const filtered = data.filter(row => row.some(cell => (cell as string).trim() !== ''))
-    setRawRows(filtered)
+    const data = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true }) as string[][]
+    // Remember each row's real spreadsheet row number (blank rows dropped
+    // below would otherwise shift them) so skipped-row messages match Excel.
+    const firstRow = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s.r + 1 : 1
+    const numbered = data
+      .map((cells, i) => ({ cells, sheetRow: firstRow + i }))
+      .filter(({ cells }) => cells.some(cell => String(cell).trim() !== ''))
+    // Everything above the header row (the template's how-to box, if the
+    // user kept it) is ignored.
+    const headerIdx = findHeaderRowIndex(numbered.map(r => r.cells))
+    const kept = numbered.slice(headerIdx)
+    setRawRows(kept.map(r => r.cells))
+    setSheetRowNumbers(kept.map(r => r.sheetRow))
     setBrandChoices({})
-    const guessed = guessColumnMapping(filtered[0] ?? [])
+    const guessed = guessColumnMapping(kept[0]?.cells ?? [])
     // Consignee accounts don't get a "Consignee" mapping option (their
     // sheet always imports into their own consignee) — drop it even if
     // auto-detected, so the dropdown doesn't show a stray unselectable value.
@@ -468,7 +446,7 @@ export default function Import() {
     setStep('importing')
     setImportErrors([])
     const errors: string[] = []
-    const total = updateRows.length + createRows.length
+    const total = updateRows.length + createUnitCount
     setProgress({ current: 0, total, label: '' })
 
     // ── A. Resolve / create brands & consignees for new items ─────────────────
@@ -550,7 +528,7 @@ export default function Import() {
 
     if (updated > 0) {
       const fieldLabels = [...mappedFields]
-        .filter(f => !['readable_id', 'name', 'brand', 'consignee'].includes(f))
+        .filter(f => !['readable_id', 'name', 'quantity', 'brand', 'consignee'].includes(f))
         .map(f => UGIS_FIELDS.find(u => u.value === f)?.label ?? f)
         .join(', ')
       await writeItemLog({
@@ -583,6 +561,7 @@ export default function Import() {
       selling_price: number | null; sold_price: number | null
       sale_channel: SaleChannel | null; sale_geography: SaleGeography | null
       notes: string | null; brands: Brand[]; consignee: Consignee | null
+      quantity: number
     }
 
     const prepared: PreparedRow[] = []
@@ -601,7 +580,7 @@ export default function Import() {
         consignee_id: consignee?.id ?? null,
         cost_amount: row.cost, takeback_price: row.takeback, selling_price: row.selling,
         sold_price: row.soldPrice, sale_channel: row.saleChannel, sale_geography: row.saleGeography,
-        notes: row.notes, brands, consignee,
+        notes: row.notes, brands, consignee, quantity: row.quantity,
       })
     }
 
@@ -609,7 +588,7 @@ export default function Import() {
     const prefixGroups = new Map<string, number>()
     for (const row of prepared) {
       const prefix = [...row.brands.map(b => b.abbreviation), ...(row.consignee ? [row.consignee.abbreviation] : [])].join('-') || 'ITEM'
-      prefixGroups.set(prefix, (prefixGroups.get(prefix) ?? 0) + 1)
+      prefixGroups.set(prefix, (prefixGroups.get(prefix) ?? 0) + row.quantity)
     }
     const prefixStartCounts = new Map<string, number>()
     for (const [prefix, count] of prefixGroups) {
@@ -624,25 +603,30 @@ export default function Import() {
       season_period: string | null; season_custom: string | null; consignee_id: string | null
       cost_amount: number | null; takeback_price: number | null; selling_price: number | null
       sold_price: number | null; sale_channel: SaleChannel | null; sale_geography: SaleGeography | null
-      notes: string | null; readable_id: string; is_migrated: boolean
+      notes: string | null; readable_id: string; is_migrated: boolean; batch_id: string | null
     }> = []
     const rowBrands: Brand[][] = []
 
     for (const row of prepared) {
       const prefix = [...row.brands.map(b => b.abbreviation), ...(row.consignee ? [row.consignee.abbreviation] : [])].join('-') || 'ITEM'
-      const count = prefixCurrentCounts.get(prefix)
-      if (count === undefined) { errors.push(`Missing ID range for "${row.name}"`); continue }
-      prefixCurrentCounts.set(prefix, count + 1)
-      dbRows.push({
-        name: row.name, size: row.size, status: row.status,
-        season_year: row.season_year, season_period: row.season_period, season_custom: row.season_custom,
-        consignee_id: row.consignee_id, cost_amount: row.cost_amount, takeback_price: row.takeback_price,
-        selling_price: row.selling_price, sold_price: row.sold_price,
-        sale_channel: row.sale_channel, sale_geography: row.sale_geography,
-        notes: row.notes, readable_id: `${prefix}-${String(count).padStart(2, '0')}`,
-        is_migrated: true,
-      })
-      rowBrands.push(row.brands)
+      const start = prefixCurrentCounts.get(prefix)
+      if (start === undefined) { errors.push(`Missing ID range for "${row.name}"`); continue }
+      prefixCurrentCounts.set(prefix, start + row.quantity)
+      // Same model as ItemForm's Qty field: one row per physical unit, all
+      // sharing a batch_id (see createBatch in useItems.ts / migration 017).
+      const batchId = row.quantity > 1 ? crypto.randomUUID() : null
+      for (let u = 0; u < row.quantity; u++) {
+        dbRows.push({
+          name: row.name, size: row.size, status: row.status,
+          season_year: row.season_year, season_period: row.season_period, season_custom: row.season_custom,
+          consignee_id: row.consignee_id, cost_amount: row.cost_amount, takeback_price: row.takeback_price,
+          selling_price: row.selling_price, sold_price: row.sold_price,
+          sale_channel: row.sale_channel, sale_geography: row.sale_geography,
+          notes: row.notes, readable_id: `${prefix}-${String(start + u).padStart(2, '0')}`,
+          is_migrated: true, batch_id: batchId,
+        })
+        rowBrands.push(row.brands)
+      }
     }
 
     const brandLinks: Array<{ item_id: string; brand_id: string; sort_order: number }> = []
@@ -677,7 +661,7 @@ export default function Import() {
       const breakdownMap = new Map<string, number>()
       for (const row of prepared) {
         const name = row.consignee?.name ?? 'Unassigned'
-        breakdownMap.set(name, (breakdownMap.get(name) ?? 0) + 1)
+        breakdownMap.set(name, (breakdownMap.get(name) ?? 0) + row.quantity)
       }
       const breakdown = [...breakdownMap.entries()]
         .sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} (${c})`).join(', ')
@@ -740,9 +724,11 @@ export default function Import() {
   // ─── Derived UI values ────────────────────────────────────────────────────────
 
   const totalActionable = updateRows.length + createRows.length
-  const skippedRows = parsedRows.filter(r =>
+  const skippedRowList = parsedRows.filter(r =>
     !r.readableId || !readableIdMap.has(r.readableId.toLowerCase())
-  ).filter(r => r.errors.length > 0).length
+  ).filter(r => r.errors.length > 0)
+  const skippedRows = skippedRowList.length
+  const multiUnitRows = createRows.filter(r => r.quantity > 1).length
 
   // ─── Render ───────────────────────────────────────────────────────────────────
 
@@ -789,7 +775,9 @@ export default function Import() {
             <div>
               <h2 className="text-sm font-medium text-white mb-3">Column mapping</h2>
               <div className="card divide-y divide-border overflow-hidden">
-                {headers.map(header => (
+                {/* Blank headers are unlabeled columns (e.g. the template's
+                    how-to notes beside the data), never importable. */}
+                {headers.filter(h => String(h).trim()).map(header => (
                   <div key={header} className="flex items-center gap-4 px-4 py-2">
                     <span className="font-mono text-xs text-gray-400 w-48 truncate" title={header}>{header}</span>
                     <span className="text-gray-700 text-xs">→</span>
@@ -810,14 +798,20 @@ export default function Import() {
             {/* Stats */}
             <div className="flex flex-wrap gap-4 text-xs text-gray-500">
               <span><span className="text-white font-medium">{parsedRows.length}</span> rows detected</span>
+              {exampleCount > 0 && (
+                <span><span className="font-medium">{exampleCount}</span> example row{exampleCount === 1 ? '' : 's'} skipped</span>
+              )}
               {createRows.length > 0 && (
-                <span className="text-emerald-400"><span className="font-medium">{createRows.length}</span> will be created</span>
+                <span className="text-emerald-400">
+                  <span className="font-medium">{createUnitCount}</span> will be created
+                  {multiUnitRows > 0 && <span className="text-gray-500"> (from {createRows.length} rows, {multiUnitRows} with quantity &gt; 1)</span>}
+                </span>
               )}
               {updateRows.length > 0 && (
                 <span className="text-blue-400"><span className="font-medium">{updateRows.length}</span> will be updated</span>
               )}
               {skippedRows > 0 && (
-                <span className="text-red-400"><span className="font-medium">{skippedRows}</span> skipped (missing name)</span>
+                <span className="text-red-400"><span className="font-medium">{skippedRows}</span> skipped</span>
               )}
             </div>
 
@@ -960,7 +954,7 @@ export default function Import() {
                     <thead>
                       <tr className="border-b border-border text-left text-gray-600">
                         <th className="px-3 py-2">ID</th>
-                        {Array.from(new Set(Object.values(mapping).filter(f => f && f !== 'readable_id'))).map(f => (
+                        {Array.from(new Set(Object.values(mapping).filter(f => f && f !== 'readable_id' && f !== 'quantity'))).map(f => (
                           <th key={f} className="px-3 py-2">{UGIS_FIELDS.find(u => u.value === f)?.label ?? f}</th>
                         ))}
                       </tr>
@@ -969,7 +963,7 @@ export default function Import() {
                       {updateRows.slice(0, 5).map(row => (
                         <tr key={row.index}>
                           <td className="px-3 py-2 font-mono text-blue-400">{row.readableId}</td>
-                          {Array.from(new Set(Object.values(mapping).filter(f => f && f !== 'readable_id'))).map(f => (
+                          {Array.from(new Set(Object.values(mapping).filter(f => f && f !== 'readable_id' && f !== 'quantity'))).map(f => (
                             <td key={f} className="px-3 py-2 text-gray-300 max-w-[160px] truncate">
                               {f === 'sale_channel' && row.saleChannel ? SALE_CHANNEL_CONFIG[row.saleChannel].label
                                 : f === 'sale_geography' && row.saleGeography ? SALE_GEOGRAPHY_CONFIG[row.saleGeography].label
@@ -991,7 +985,7 @@ export default function Import() {
             {createRows.length > 0 && (
               <div>
                 <h2 className="text-sm font-medium text-white mb-1">
-                  Creating <span className="text-emerald-400">{createRows.length}</span> new items
+                  Creating <span className="text-emerald-400">{createUnitCount}</span> new items
                   <span className="text-gray-500 font-normal ml-2">(first 5 shown)</span>
                 </h2>
                 <div className="overflow-x-auto card">
@@ -999,6 +993,7 @@ export default function Import() {
                     <thead>
                       <tr className="border-b border-border text-left text-gray-600">
                         <th className="px-3 py-2">Name</th>
+                        <th className="px-3 py-2">Qty</th>
                         <th className="px-3 py-2">Brand(s)</th>
                         <th className="px-3 py-2">Size</th>
                         <th className="px-3 py-2">Season</th>
@@ -1010,6 +1005,7 @@ export default function Import() {
                       {createRows.slice(0, 5).map(row => (
                         <tr key={row.index}>
                           <td className="px-3 py-2 text-white max-w-[200px] truncate" title={row.name}>{row.name}</td>
+                          <td className={`px-3 py-2 font-mono ${row.quantity > 1 ? 'text-emerald-400' : 'text-gray-600'}`}>{row.quantity}</td>
                           <td className="px-3 py-2 text-gray-400">{row.brandNames.join(', ') || '—'}</td>
                           <td className="px-3 py-2 text-gray-400 font-mono">{row.size ?? '—'}</td>
                           <td className="px-3 py-2 text-gray-400 font-mono">{formatSeason(row.season.year, row.season.period, row.season.custom)}</td>
@@ -1024,8 +1020,15 @@ export default function Import() {
             )}
 
             {skippedRows > 0 && (
-              <div className="text-xs text-red-400 bg-red-900/20 border border-red-900/40 rounded px-3 py-2">
-                {skippedRows} rows will be skipped (no name and no matching ID).
+              <div className="text-xs text-red-400 bg-red-900/20 border border-red-900/40 rounded px-3 py-2 space-y-1">
+                <p>{skippedRows} row{skippedRows === 1 ? '' : 's'} will be skipped:</p>
+                <ul className="max-h-40 overflow-y-auto space-y-0.5">
+                  {skippedRowList.map(r => (
+                    <li key={r.index}>
+                      Row {r.sheetRow}{r.name ? ` (${r.name})` : ''}: {r.errors.join('; ')}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -1043,9 +1046,9 @@ export default function Import() {
                 onClick={() => void handleImport()}
               >
                 {createRows.length > 0 && updateRows.length > 0
-                  ? `Process ${totalActionable} rows (${createRows.length} create · ${updateRows.length} update) →`
+                  ? `Process ${totalActionable} rows (${createUnitCount} create · ${updateRows.length} update) →`
                   : createRows.length > 0
-                    ? `Import ${createRows.length} items →`
+                    ? `Import ${createUnitCount} items →`
                     : `Update ${updateRows.length} items →`}
               </button>
             </div>
@@ -1098,10 +1101,10 @@ export default function Import() {
               Export your inventory or download a blank template. Both files use identical column headers. Fill in the exported file and re-import to bulk-update.
             </p>
             <div className="flex gap-2 flex-wrap">
-              <button className="btn-ghost text-xs" onClick={() => exportToExcel(allItems)} disabled={!allItems?.length}>
+              <button className="btn-ghost text-xs" onClick={() => void exportToExcel(allItems)} disabled={!allItems?.length}>
                 Export inventory ↓ {allItems?.length ? `(${allItems.length} items)` : ''}
               </button>
-              <button className="btn-ghost text-xs" onClick={downloadTemplate}>
+              <button className="btn-ghost text-xs" onClick={() => void downloadTemplate()}>
                 Download blank template ↓
               </button>
             </div>

@@ -58,6 +58,9 @@ Deno.serve(async req => {
         role: 'consignee',
         consignee_id: body.consigneeId,
         email: body.email,
+        // The password staff typed is a temp one: the user is made to pick
+        // their own on first sign-in (see 022_vendor_self_service.sql).
+        must_change_password: true,
       })
       if (profileErr) {
         // Roll back the auth user so a failed profile insert doesn't leave
@@ -82,6 +85,13 @@ Deno.serve(async req => {
 
       const { error: updateErr } = await admin.auth.admin.updateUserById(profile.id, { password: body.password })
       if (updateErr) return jsonResponse({ error: updateErr.message }, 500)
+
+      // A staff-set reset password is temporary too.
+      const { error: flagErr } = await admin
+        .from('user_profiles')
+        .update({ must_change_password: true })
+        .eq('id', profile.id)
+      if (flagErr) return jsonResponse({ error: flagErr.message }, 500)
 
       return jsonResponse({ ok: true })
     }

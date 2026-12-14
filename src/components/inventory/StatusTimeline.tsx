@@ -1,5 +1,6 @@
 import { useItemStatusHistory } from '../../hooks/useItemStatusHistory'
 import { useUserLabels } from '../../hooks/useUserLabels'
+import UserBadge from '../ui/UserBadge'
 import { useProfile } from '../../hooks/useProfile'
 import { STATUS_CONFIG } from '../../lib/constants'
 import Spinner from '../ui/Spinner'
@@ -47,9 +48,9 @@ export default function StatusTimeline({ itemId }: { itemId: string }) {
                 : `· ${durationLabel(entry.changed_at, next.changed_at)}`}
             </span>
             {isStaff && (
-              <span className="text-gray-700">
-                · {entry.changed_by ? `by ${userLabels?.get(entry.changed_by) ?? '…'}` : 'auto'}
-              </span>
+              entry.changed_by
+                ? <span className="ml-1"><UserBadge label={userLabels?.get(entry.changed_by)} /></span>
+                : <span className="text-gray-700">· auto</span>
             )}
           </li>
         )

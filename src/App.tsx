@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './hooks/useAuth'
 import { useProfile } from './hooks/useProfile'
 import Login from './pages/Login'
+import SetPassword from './pages/SetPassword'
 import Inventory from './pages/Inventory'
 import Brands from './pages/Brands'
 import Consignees from './pages/Consignees'
@@ -19,7 +20,8 @@ interface ProtectedProps {
 
 function Protected({ children }: ProtectedProps) {
   const { session, loading } = useAuth()
-  if (loading) {
+  const { profile, loading: profileLoading } = useProfile()
+  if (loading || (session && profileLoading)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Spinner size="lg" />
@@ -27,6 +29,8 @@ function Protected({ children }: ProtectedProps) {
     )
   }
   if (!session) return <Navigate to="/login" replace />
+  // Temp password from staff: nothing else is reachable until it's replaced.
+  if (profile.mustChangePassword) return <SetPassword />
   return <>{children}</>
 }
 

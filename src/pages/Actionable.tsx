@@ -295,8 +295,8 @@ function StoreCreditSection() {
   )
 }
 
-function IncompleteItemRow({ item, onEdit }: { item: Item; onEdit: (item: Item) => void }) {
-  const missing = getMissingFields(item)
+function IncompleteItemRow({ item, onEdit, vendorView }: { item: Item; onEdit: (item: Item) => void; vendorView: boolean }) {
+  const missing = getMissingFields(item, { vendorView })
   const urgent = hasPriorityMissing(missing)
   return (
     <div className="px-4 py-3 border-b border-border last:border-b-0 flex items-center justify-between gap-3">
@@ -435,11 +435,11 @@ function IncompleteItemsSection({ isConsigneeUser }: { isConsigneeUser: boolean 
   const [editing, setEditing] = useState<Item | null>(null)
   const incompleteItems = useMemo(() => {
     return items
-      .map(item => ({ item, missing: getMissingFields(item) }))
+      .map(item => ({ item, missing: getMissingFields(item, { vendorView: isConsigneeUser }) }))
       .filter(({ missing }) => missing.length > 0)
       .sort((a, b) => Number(hasPriorityMissing(b.missing)) - Number(hasPriorityMissing(a.missing)))
       .map(({ item }) => item)
-  }, [items])
+  }, [items, isConsigneeUser])
 
   return (
     <div>
@@ -471,7 +471,7 @@ function IncompleteItemsSection({ isConsigneeUser }: { isConsigneeUser: boolean 
           </div>
         ) : (
           <div className="max-h-80 overflow-y-auto">
-            {incompleteItems.map(item => <IncompleteItemRow key={item.id} item={item} onEdit={setEditing} />)}
+            {incompleteItems.map(item => <IncompleteItemRow key={item.id} item={item} onEdit={setEditing} vendorView={isConsigneeUser} />)}
           </div>
         )}
       </div>
