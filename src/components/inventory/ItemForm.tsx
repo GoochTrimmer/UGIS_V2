@@ -640,7 +640,9 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
 
   const onSubmit = (data: ItemFormValues) => {
     const payload = buildPayload(data)
-    const shouldPushDraft = data.ready_to_list && !item?.shopify_product_id
+    // Shopify is Upstairs-only: a vendor saving an item staff marked
+    // ready-to-list must never push it.
+    const shouldPushDraft = !isConsigneeUser && data.ready_to_list && !item?.shopify_product_id
     // Only meaningful on a brand-new item — "add 6 of the same ring" rather
     // than true variants, see createBatch in useItems.ts. Clamped here
     // (rather than relying on the input's min) since a cleared/invalid
@@ -782,7 +784,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
   // in the background, and staff should see that coming before they click.
   // Trade-in credit itself is issued/adjusted only from the History tab
   // now, deliberately — never as a side effect of a Details-tab save.
-  const willPushToShopify = watchedReadyToList && !item?.shopify_product_id
+  const willPushToShopify = !isConsigneeUser && watchedReadyToList && !item?.shopify_product_id
   const addLabel = previewQuantity > 1 ? `Add ${previewQuantity} Items` : 'Add Item'
   const submitLabel = !willPushToShopify
     ? (item ? 'Save Changes' : addLabel)
@@ -802,7 +804,7 @@ export default function ItemForm({ item, onDone }: ItemFormProps) {
       {item?.shopify_order_id && (
         <div className="flex items-center justify-between gap-2 text-xs bg-surface-2 border border-border rounded px-2.5 py-1.5">
           <span className="text-gray-400">Sold via Shopify checkout</span>
-          {item.shopify_order_url && (
+          {item.shopify_order_url && !isConsigneeUser && (
             <a href={item.shopify_order_url} target="_blank" rel="noreferrer" className="text-gray-300 hover:text-white transition-colors shrink-0">
               View order on Shopify →
             </a>

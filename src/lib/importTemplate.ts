@@ -32,13 +32,14 @@ export type SheetRow = Partial<Record<SheetHeader, string | number>>
 export const REQUIRED_HEADER: SheetHeader = 'Item Name *'
 export const UPDATE_ONLY_HEADER: SheetHeader = 'ID'
 
-// Rows whose ID cell says this are examples: the importer always skips them,
-// so they can be left in the sheet.
+// Rows whose ID cell says this are examples: the importer always skips them
+// (and lists them in the preview), so they can be left in the sheet.
 export const EXAMPLE_ID = 'EXAMPLE'
 
 export function isExampleId(id: string | null | undefined): boolean {
   return (id ?? '').trim().toUpperCase() === EXAMPLE_ID
 }
+
 
 export const EXAMPLE_ROWS: SheetRow[] = [
   {
@@ -73,16 +74,23 @@ export const EXAMPLE_ROWS: SheetRow[] = [
   },
 ]
 
-export const HOW_TO_BODY = [
-  '• One row per item, under the coloured header row. The grey EXAMPLE rows show how it works: they are always skipped on import, so leave them in or delete them.',
+const TEMPLATE_INTRO =
+  '• One row per item, under the coloured header row. The grey EXAMPLE rows show how it works: they are skipped on import, so leave them in or delete them. Typing your own item over one? Clear its ID cell too, or it will be skipped.'
+const EXPORT_INTRO =
+  '• This is an export: each row is an item already in UGIS, with its ID in the BLUE column. Edit any cells and import this file to update those items. To add new items, use the empty rows below with a blank ID.'
+
+export const howToBody = (kind: 'template' | 'export') =>
+  [kind === 'template' ? TEMPLATE_INTRO : EXPORT_INTRO, ...HOW_TO_REST].join('\n')
+
+const HOW_TO_REST = [
   '• ORANGE column (Item Name) is required. It is the only field a new item needs. GREY columns are optional: blank cells are fine and can be filled in later in UGIS.',
   '• BLUE column (ID): leave blank for new items. To update an existing item, paste its ID and fill in only the fields you want to change.',
   '• Cost vs Take-back Price, fill in one, not both.   Cost = what was paid for an item you own outright.   Take-back Price = what the consignee is paid when their item sells.',
   '• Quantity: for several identical items (e.g. 6 of the same ring). Each one gets its own ID. Blank = 1. Ignored on rows that have an ID.',
   '• Added Date / Sold Date (optional): YYYY-MM-DD or DD/MM/YYYY. Blank Added Date = the day you import. Sold Date is for sold items; it sets when the sale shows in Statistics.',
-  '• Consignee: leave blank for your own stock.   Prices: numbers only, no $ sign (120, not $120).',
+  '• Consignee: leave blank (or put your own account name) for your own stock.   Prices: numbers only, no $ sign (120, not $120).',
   '• Season, Status, Sale Channel and Sale Geography values are listed on the Reference sheet.',
-].join('\n')
+]
 
 export const REFERENCE_ROWS: (string | number)[][] = [
   ['SEASON CODES'],
@@ -121,7 +129,7 @@ export const REFERENCE_ROWS: (string | number)[][] = [
   ['GENERAL NOTES'],
   ['Field', 'Format / Notes'],
   ['Item Name *',     'Required for new items. It is the only required field.'],
-  ['ID',              'Leave blank for new items; paste an existing ID to update that item. EXAMPLE = example row, always skipped.'],
+  ['ID',              'Leave blank for new items; paste an existing ID to update that item. EXAMPLE = example row, always skipped. An ID not found in UGIS is flagged and skipped.'],
   ['Quantity',        'New items only: how many identical units to create (e.g. 6 of the same ring). Each unit gets its own ID. Blank = 1. Ignored on rows with an ID.'],
   ['Cost',            'What was paid for an item you own outright. Leave blank for consigned items.'],
   ['Take-back Price', 'What the consignee is paid when their item sells. Leave blank for your own stock.'],
@@ -130,6 +138,6 @@ export const REFERENCE_ROWS: (string | number)[][] = [
   ['Dates on rows with an ID', 'Changes an existing item’s Added / Sold Date (same as editing them in its History tab).'],
   ['Cost / Prices',   'Numbers only, no $ symbol (e.g. 120 not $120)'],
   ['Brand',           'Separate multiple brands with a comma (e.g. Undercover, Nike)'],
-  ['Consignee',       'Leave blank for your own stock.'],
+  ['Consignee',       'Leave blank (or put your own account name) for your own stock: fill in Cost, leave Take-back Price empty. Any other name = consigned: fill in Take-back Price, leave Cost empty. New names get a new consignee profile; close matches are flagged as possible typos.'],
   ['Status / Channel / Geography', 'Use the raw values above (e.g. in_stock). Human-readable labels (e.g. In Stock) are also accepted.'],
 ]

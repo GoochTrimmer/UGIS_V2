@@ -5,6 +5,7 @@ import { STATUS_CONFIG, SALE_CHANNEL_CONFIG, SALE_GEOGRAPHY_CONFIG, PAYMENT_TYPE
 import Modal from '../ui/Modal'
 import SaleReversalModal from './SaleReversalModal'
 import Confirm from '../ui/Confirm'
+import { useProfile } from '../../hooks/useProfile'
 import type { Item, ItemStatus, SaleChannel, SaleGeography, PaymentType } from '../../types'
 
 interface BulkActionsBarProps {
@@ -67,6 +68,9 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
   const [cardFee, setCardFee] = useState('')
 
+  // Shopify actions are Upstairs-only (restrictive while the role loads).
+  const { profile, loading: profileLoading } = useProfile()
+  const isStaff = !profileLoading && profile.role === 'staff'
   const count = selectedItems.length
   const unlinkedItems = selectedItems.filter(i => !i.shopify_product_id)
   const linkedCount = count - unlinkedItems.length
@@ -175,6 +179,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
             )}
           </div>
 
+          {isStaff && <>
           <div className="w-px h-4 bg-indigo-500/30 shrink-0" />
 
           <button
@@ -189,6 +194,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
             </span>
             <span className="sm:hidden">Draft ({unlinkedItems.length})</span>
           </button>
+          </>}
 
           {busy && progress && (
             <span className="text-xs text-gray-500 shrink-0 whitespace-nowrap">
@@ -274,7 +280,7 @@ export default function BulkActionsBar({ selectedItems, onClear }: BulkActionsBa
         onConfirm={() => run(item => deleteItem(item.id), selectedItems)}
         title="Delete Items"
         message={
-          linkedCount > 0
+          isStaff && linkedCount > 0
             ? `Delete ${count} items? This cannot be undone. ${linkedCount} of them are linked to Shopify listings. Those listings won't be touched; delete or unlink them individually via Edit first if you want them removed from Shopify too.`
             : `Delete ${count} items? This cannot be undone.`
         }

@@ -5,7 +5,7 @@
 import XLSX from 'xlsx-js-style'
 import type { WorkBook, WorkSheet, CellObject } from 'xlsx-js-style'
 import {
-  SHEET_COLUMNS, EXAMPLE_ROWS, HOW_TO_BODY, REFERENCE_ROWS,
+  SHEET_COLUMNS, EXAMPLE_ROWS, howToBody, REFERENCE_ROWS,
   REQUIRED_HEADER, UPDATE_ONLY_HEADER, type SheetHeader, type SheetRow,
 } from './importTemplate.ts'  // .ts so Node can run scripts/generate-import-files.ts directly
 
@@ -73,16 +73,16 @@ const KEY_ROW = 1 + BODY_ROWS        // 0-based
 const HEADER_ROW = KEY_ROW + 2       // one blank spacer row in between
 const BOX_ROWS = HEADER_ROW          // = rows 1..BOX_ROWS in Excel numbering
 
-function writeHowToBox(ws: WorkSheet) {
+function writeHowToBox(ws: WorkSheet, kind: 'template' | 'export') {
   mergeBlock(ws, 0, 0, 0, LAST_COL,
-    `HOW TO USE THIS SHEET  ·  Once you've read this, you can delete rows 1–${BOX_ROWS} (they're ignored on import either way)`,
+    `${kind === 'export' ? 'UGIS EXPORT' : 'HOW TO USE THIS SHEET'}  ·  Once you've read this, you can delete rows 1–${BOX_ROWS} (they're ignored on import either way)`,
     {
       font: { bold: true, sz: 13, color: { rgb: WHITE } },
       fill: fill(TITLE_FILL),
       alignment: { vertical: 'center', horizontal: 'left', indent: 1 },
       border: box(TITLE_FILL),
     })
-  mergeBlock(ws, 1, 0, BODY_ROWS, LAST_COL, HOW_TO_BODY, {
+  mergeBlock(ws, 1, 0, BODY_ROWS, LAST_COL, howToBody(kind), {
     font: { sz: 11, color: { rgb: '1F2937' } },
     fill: fill(BOX_FILL),
     alignment: { vertical: 'top', horizontal: 'left', wrapText: true, indent: 1 },
@@ -100,7 +100,7 @@ function writeHowToBox(ws: WorkSheet) {
   key(0, 0, 'Only for updates', BLUE_LIGHT, BLUE)
   key(1, 1, 'Required', ORANGE_LIGHT, ORANGE)
   key(2, 4, 'Optional', GREY_LIGHT, GREY)
-  key(5, 7, 'Example row (skipped)', EXAMPLE_FILL, EXAMPLE_TEXT, true)
+  if (kind === 'template') key(5, 7, 'Example row (skipped)', EXAMPLE_FILL, EXAMPLE_TEXT, true)
 
   ws['!rows'] = [
     { hpt: 26 },
@@ -146,26 +146,35 @@ function workbook(items: WorkSheet): WorkBook {
   return wb
 }
 
+function tintedEntryRows(ws: WorkSheet, from: number, count: number) {
+  for (let r = from; r < from + count; r++) {
+    headers.forEach((h, c) => { const s = ENTRY_STYLE(h); if (s) put(ws, r, c, '', s) })
+  }
+}
+
 // The downloadable template: how-to box, coloured headers, example rows,
 // tinted entry rows.
 export function buildTemplateWorkbook(): WorkBook {
   const ws: WorkSheet = {}
-  writeHowToBox(ws)
+  writeHowToBox(ws, 'template')
   writeHeaderAndRows(ws, HEADER_ROW, EXAMPLE_ROWS, EXAMPLE_STYLE)
   const firstEntry = HEADER_ROW + 1 + EXAMPLE_ROWS.length
-  for (let r = firstEntry; r < firstEntry + ENTRY_ROWS; r++) {
-    headers.forEach((h, c) => { const s = ENTRY_STYLE(h); if (s) put(ws, r, c, '', s) })
-  }
+  tintedEntryRows(ws, firstEntry, ENTRY_ROWS)
   finish(ws, firstEntry + ENTRY_ROWS - 1)
   return workbook(ws)
 }
 
-// Inventory export / test files: same coloured header in row 1, real rows,
-// no how-to box or examples.
+// Inventory export / test files: the template's look (how-to box, colour
+// key, coloured header, tinted ID / Item Name columns) with real rows in
+// place of the examples, plus empty tinted rows for adding new items.
+const EXPORT_ENTRY_ROWS = 50
 export function buildDataWorkbook(rows: SheetRow[]): WorkBook {
   const ws: WorkSheet = {}
-  writeHeaderAndRows(ws, 0, rows, () => undefined)
-  finish(ws, rows.length)
+  writeHowToBox(ws, 'export')
+  writeHeaderAndRows(ws, HEADER_ROW, rows, ENTRY_STYLE)
+  const firstEntry = HEADER_ROW + 1 + rows.length
+  tintedEntryRows(ws, firstEntry, EXPORT_ENTRY_ROWS)
+  finish(ws, firstEntry + EXPORT_ENTRY_ROWS - 1)
   return workbook(ws)
 }
 

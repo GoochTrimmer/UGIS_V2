@@ -76,8 +76,9 @@ export default function Inventory() {
   // decision left to the Actionable tab.
   const { data: discrepancies = [] } = useOpenDiscrepancies()
   const missingListingIds = useMemo(
-    () => new Set(discrepancies.filter(d => d.kind === 'listing_missing').map(d => d.item_id)),
-    [discrepancies],
+    // Shopify is Upstairs-only: vendors never see the deleted-listing mark.
+    () => new Set(isStaff ? discrepancies.filter(d => d.kind === 'listing_missing').map(d => d.item_id) : []),
+    [discrepancies, isStaff],
   )
 
   const counts = allForCounts.reduce<Partial<Record<ItemStatus, number>>>((acc, item) => {

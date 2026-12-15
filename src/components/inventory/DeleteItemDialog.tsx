@@ -3,6 +3,7 @@ import { useItemMutations } from '../../hooks/useItems'
 import { invokeEdgeFunction } from '../../lib/edgeFunctions'
 import Modal from '../ui/Modal'
 import Confirm from '../ui/Confirm'
+import { useProfile } from '../../hooks/useProfile'
 import type { Item } from '../../types'
 
 interface DeleteItemDialogProps {
@@ -18,6 +19,10 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default function DeleteItemDialog({ item, onClose }: DeleteItemDialogProps) {
   const { remove } = useItemMutations()
+  // Shopify is Upstairs-only: vendors get the plain delete, with no
+  // listing check or "delete from Shopify" option.
+  const { profile, loading: profileLoading } = useProfile()
+  const isStaff = !profileLoading && profile.role === 'staff'
   const [shopifyStatus, setShopifyStatus] = useState<string | null>(null)
   const [checkingStatus, setCheckingStatus] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -27,7 +32,7 @@ export default function DeleteItemDialog({ item, onClose }: DeleteItemDialogProp
     setShopifyStatus(null)
     setError(null)
     setDeleting(null)
-    if (item?.shopify_product_id) {
+    if (item?.shopify_product_id && isStaff) {
       setCheckingStatus(true)
       void invokeEdgeFunction<{ status: string | null }>('shopify-delete-product', {
         productId: item.shopify_product_id,
@@ -38,12 +43,12 @@ export default function DeleteItemDialog({ item, onClose }: DeleteItemDialogProp
         setShopifyStatus(data?.status ?? null)
       })
     }
-  }, [item])
+  }, [item, isStaff])
 
   if (!item) return null
 
   // Not linked to Shopify — nothing extra to warn about.
-  if (!item.shopify_product_id) {
+  if (!item.shopify_product_id || !isStaff) {
     return (
       <Confirm
         open

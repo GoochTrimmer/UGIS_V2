@@ -46,26 +46,40 @@ function editDistance(a: string, b: string): number {
   return prev[b.length]
 }
 
-// Closest existing brand to a name that had no exact (normalized) match —
-// catches typos and near-spellings ("Undercovr", "Raf Simmons",
-// "Comme des Garcon") that findMatchingBrand can't. Compared against the
-// name and every alias (not abbreviations — too short to fuzzy-match
-// safely). Returns null if nothing is close enough to be worth suggesting.
-export function suggestBrand(name: string, brands: Brand[]): Brand | null {
+// Closest entry to a name that had no exact (normalized) match: catches
+// typos and near-spellings ("Undercovr", "Raf Simmons") by edit distance,
+// and shortened or extended names ("Comme" -> "Comme Des Garcons",
+// "Undercoverism" -> "Undercover") by whole-prefix match. Used for brands
+// and consignees alike. Returns null if nothing is close enough.
+export function closestByName<T>(name: string, entries: T[], namesOf: (e: T) => string[]): T | null {
   const key = normalizeBrandKey(name)
-  if (key.length < 5) return null // too short to fuzzy-match without false positives ("Nine" ~ "Nike")
-  let best: { brand: Brand; score: number } | null = null
-  for (const b of brands) {
-    for (const candidate of [b.name, ...(b.aliases ?? [])]) {
+  if (key.length < 4) return null // too short to match loosely without false positives
+  let best: { entry: T; score: number } | null = null
+  const consider = (entry: T, score: number) => { if (!best || score > best.score) best = { entry, score } }
+  for (const e of entries) {
+    for (const candidate of namesOf(e)) {
       const ck = normalizeBrandKey(candidate)
-      if (ck.length < 4) continue
-      const dist = editDistance(key, ck)
-      const score = 1 - dist / Math.max(key.length, ck.length)
-      const tolerated = Math.max(1, Math.floor(Math.max(key.length, ck.length) * 0.2))
-      if (dist <= tolerated && (!best || score > best.score)) best = { brand: b, score }
+      if (ck.length < 4 || ck === key) continue
+      const longest = Math.max(key.length, ck.length)
+      // Typo: a few letters off. Needs 5+ letters ("Nine" ~ "Nike").
+      if (key.length >= 5) {
+        const dist = editDistance(key, ck)
+        const tolerated = Math.max(1, Math.floor(longest * 0.2))
+        if (dist <= tolerated) consider(e, 1 - dist / longest)
+      }
+      // One name starts with the other. Scored lower than a typo match, and
+      // favours the closest length (so "Comme" picks the shortest CDG line).
+      const [short, long] = key.length <= ck.length ? [key, ck] : [ck, key]
+      if (long.startsWith(short)) consider(e, 0.5 * short.length / long.length)
     }
   }
-  return best?.brand ?? null
+  return (best as { entry: T; score: number } | null)?.entry ?? null
+}
+
+// Closest existing brand, by name or alias (not abbreviation: too short to
+// fuzzy-match safely).
+export function suggestBrand(name: string, brands: Brand[]): Brand | null {
+  return closestByName(name, brands, b => [b.name, ...(b.aliases ?? [])])
 }
 
 // Loose (substring) match for live search boxes — used by BrandSelector so
